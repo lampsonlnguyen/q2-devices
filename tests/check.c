@@ -540,6 +540,40 @@ int main(void) {
     extra();
     remotes();
     gamepads();
+    {
+        /* Standard six-key keyboard with report ID and a separate media report. */
+        const u8 desc[] = {
+            0x05,1,0x09,6,0xa1,1,0x85,1,
+            0x05,7,0x19,0xe0,0x29,0xe7,0x15,0,0x25,1,0x75,1,0x95,8,0x81,2,
+            0x75,8,0x95,1,0x81,1,
+            0x19,0,0x29,0x65,0x15,0,0x25,0x65,0x75,8,0x95,6,0x81,0,0xc0,
+            0x05,0x0c,0x09,1,0xa1,1,0x85,2,
+            0x09,0xcd,0x15,0,0x25,1,0x75,1,0x95,1,0x81,2,0xc0
+        };
+        struct link kl = {0};
+        struct want kw;
+        u8 keys[32];
+        unsigned media;
+        hid_parse(desc, sizeof desc, &kl.hid);
+        CHECK(kl.hid.keyboard && !kl.hid.gamepad, "keyboard collection");
+        const u8 press[] = {1,2,0,4,0x52,0x28,0,0,0};
+        CHECK(keyboard_read(&kl, press, sizeof press, keys, &media), "keyboard report");
+        CHECK(keyboard_down(keys,4) && keyboard_down(keys,0xe1), "A and left shift");
+        keyboard_map(keys,media,&kw);
+        CHECK(kw.wheel == -1 && kw.keys == K_CENTRE, "keyboard navigation");
+        const u8 mpress[] = {2,1};
+        CHECK(keyboard_read(&kl,mpress,sizeof mpress,keys,&media) &&
+              media == K_PLAY && keyboard_down(keys,4), "independent report IDs");
+        const u8 rollover[] = {1,0,0,1,1,1,1,1,1};
+        CHECK(!keyboard_read(&kl,rollover,sizeof rollover,keys,&media), "reject rollover");
+        CHECK(!keyboard_read(&kl,press,2,keys,&media), "reject short report");
+        const u8 release[] = {1,0,0,0,0,0,0,0,0};
+        CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) &&
+              !keyboard_down(keys,4) && media == K_PLAY, "release keyboard only");
+        link_reset(&kl);
+        CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) && !media,
+              "disconnect clears keyboard and media");
+    }
     printf("%d of %d checks failed\n", fails, checks);
     return fails != 0;
 }
