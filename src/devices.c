@@ -1060,6 +1060,7 @@ static void report(struct link *l, struct out *o, const u8 *buf, int n, long now
 
 #ifndef NO_MAIN
 static void on_term(int sig) { quit = sig; }
+#include "keyboard-usb.h"
 #ifdef Q2_GATT
 #include "keyboard-gatt.h"
 #endif
@@ -1068,6 +1069,7 @@ int main(int argc, char **argv) {
     struct out o;
     struct link l;
     int clear = 0;
+    const char *usb = NULL;
 #ifdef Q2_GATT
     const char *ble = NULL;
 #endif
@@ -1077,6 +1079,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
+        else if (!strcmp(argv[i], "--usb") && i+1<argc)
+            usb=argv[++i];
         else if (!strcmp(argv[i], "--uinput"))
             keyboard_virtual_enabled = 1;
         else if (!strcmp(argv[i], "-n"))
@@ -1096,6 +1100,7 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, 0);
     sigaction(SIGINT, &sa, 0);
     signal(SIGPIPE, SIG_IGN);
+    if (usb) return usb_keyboard_run(usb);
 #ifdef Q2_GATT
     if (ble) return !strcmp(ble,"auto") ? keyboard_gatt_auto() : keyboard_gatt_run(ble);
 #endif
