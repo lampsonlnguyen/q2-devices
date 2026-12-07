@@ -58,6 +58,26 @@ The app must remove its socket when exiting.
 The existing one-device limit still applies. BLE keyboards are not supported
 by this implementation. Pairing and input require real Q2 validation.
 
+## Experimental native Linux keyboard
+
+The optional virtual keyboard backend creates a standard Linux input device
+through /dev/uinput (or /dev/input/uinput or /dev/misc/uinput). No Q2 firmware
+changes are needed to create the device if the running kernel exposes uinput.
+Whether demo's native text fields consume its events is not yet verified.
+
+To opt in to the Classic background service, create an empty file named
+`uinput` in the SD card's `.devices` directory and restart Bluetooth.
+For a controlled manual test with the normal Devices service stopped, run
+`q2-devices --uinput`. The experimental BLE binary accepts
+`q2-devices-gatt --uinput --ble auto`.
+
+Ordinary typing keys and modifiers are emitted as Linux EV_KEY events; the
+kernel handles repeat. Media controls retain the existing Q2 path.
+If uinput cannot be opened or configured, the previous socket/navigation
+behavior remains available. Remove the marker and restart Bluetooth to
+disable the experiment. Creating the device does not prove the firmware
+will discover it dynamically or interpret its key codes as characters.
+
 ## Experimental Bluetooth LE keyboards
 
 The optional GATT driver uses BlueZ D-Bus and GIO to receive HID reports
