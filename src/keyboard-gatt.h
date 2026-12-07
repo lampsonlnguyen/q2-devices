@@ -179,3 +179,41 @@ done:
     g_free(service);g_object_unref(g.bus);
     return status;
 }
+
+/* Discover only already paired, connected HID peers. Do not initiate pairing,
+ * or reconnect a device the user deliberately disconnected in Settings.
+ * Retry subscriptions after BlueZ reconnects. */
+static int keyboard_gatt_auto(void) {
+    while(!quit) {
+        GDBusConnection *bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
+        GVariant *reply=bus?gatt_call(bus,"/","org.freedesktop.DBus.ObjectManager",
+                 "GetManagedObjects",NULL,G_VARIANT_TYPE("(a{oa{sa{sv}}})")):NULL;
+        GVariant *objects=reply?g_variant_get_child_value(reply,0):NULL;
+        if(objects) {
+            GVariantIter it; const char *path; GVariant *ifs;
+            g_variant_iter_init(&it,objects);
+            while(!quit && g_variant_iter_next(&it,"{&o@a{sa{sv}}}",&path,&ifs)) {
+                GVariant *p=g_variant_lookup_value(ifs,DEVICE_IF,G_VARIANT_TYPE("a{sv}"));
+                gboolean hid=FALSE;
+                if(p) {
+                    GVariant *uuids=g_variant_lookup_value(p,"UUIDs",G_VARIANT_TYPE("as"));
+                    if(uuids) {
+                        GVariantIter ui;const char *uuid;
+                        g_variant_iter_init(&ui,uuids);
+                        while(g_variant_iter_next(&ui,"&s",&uuid))
+                            if(!g_ascii_strcasecmp(uuid,"00001812-0000-1000-8000-00805f9b34fb"))hid=TRUE;
+                        g_variant_unref(uuids);
+                    }
+                    g_variant_unref(p);
+                }
+                g_variant_unref(ifs);
+                if(hid && gatt_ready(objects,path) && keyboard_gatt_run(path)==0)break;
+            }
+            g_variant_unref(objects);
+        }
+        if(reply)g_variant_unref(reply);
+        if(bus)g_object_unref(bus);
+        for(int i=0;i<20 && !quit;i++)usleep(100000);
+    }
+    return 0;
+}
