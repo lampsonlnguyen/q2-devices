@@ -41,7 +41,13 @@ static int gatt_under(const char *path,const char *parent) {
     return !strncmp(path,parent,n) && path[n]=='/';
 }
 static int gatt_ready(GVariant *objects,const char *device) {
-    GVariant *ifs=g_variant_lookup_value(objects,device,G_VARIANT_TYPE("a{sa{sv}}"));
+    GVariant *ifs=NULL;
+    GVariantIter it; const char *path; GVariant *entry;
+    g_variant_iter_init(&it,objects);
+    while(g_variant_iter_next(&it,"{&o@a{sa{sv}}}",&path,&entry)) {
+        if(!strcmp(path,device)){ifs=entry;break;}
+        g_variant_unref(entry);
+    }
     if (!ifs) return 0;
     GVariant *p=g_variant_lookup_value(ifs,DEVICE_IF,G_VARIANT_TYPE("a{sv}"));
     gboolean paired=FALSE,connected=FALSE,resolved=FALSE;
@@ -138,8 +144,22 @@ static int keyboard_gatt_run(const char *device) {
     say("GATT: subscribed to %u input reports",g.count);
     ufd=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC,0);
     status=0;
+    long verify_at=now_ms();
     while(!quit && !g.lost && !g_dbus_connection_is_closed(g.bus)) {
         for(int i=0;i<32 && g_main_context_pending(NULL);i++)g_main_context_iteration(NULL,FALSE);
+        long now=now_ms();
+        if(now>=verify_at) {
+            GVariant *r=gatt_call(g.bus,device,"org.freedesktop.DBus.Properties","GetAll",
+                                  g_variant_new("(s)",DEVICE_IF),G_VARIANT_TYPE("(a{sv})"));
+            gboolean paired=FALSE,connected=FALSE,resolved=FALSE;
+            if(r){GVariant *p=g_variant_get_child_value(r,0);
+                g_variant_lookup(p,"Paired","b",&paired);
+                g_variant_lookup(p,"Connected","b",&connected);
+                g_variant_lookup(p,"ServicesResolved","b",&resolved);
+                g_variant_unref(p);g_variant_unref(r);}
+            if(!paired || !connected || !resolved)break;
+            verify_at=now_ms()+2000;
+        }
         wheel_run(&g.out,now_ms());
         usleep(10000);
     }
