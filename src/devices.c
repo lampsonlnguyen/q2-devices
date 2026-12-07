@@ -881,6 +881,8 @@ static int __attribute__((unused)) keyboard_gatt_read(struct link *l, unsigned i
     return keyboard_read(l, framed, n + 1, keys, media);
 }
 
+#include "keyboard-uinput.h"
+
 static int keyboard_down(const u8 keys[32], unsigned u) {
     return !!(keys[u / 8] & (1u << (u % 8)));
 }
@@ -932,6 +934,7 @@ static void link_close(struct link *l, struct out *o, const char *why) {
     if (l->kind == KEYBOARD) {
         const u8 empty[32] = {0};
         keyboard_send(empty);
+        keyboard_virtual_close();
     }
     link_reset(l);
     raw_send(&l->pad); /* a reading game lets go too */
@@ -975,6 +978,12 @@ static void keyboard_output(struct out *o, const u8 keys[32], unsigned media, lo
     struct want w;
     if (dry) return;
     out_open(o);
+    if (keyboard_virtual_open() && keyboard_virtual_apply(keys)) {
+        if (!o->raw) out_release(o), o->raw = 1;
+        keys_apply(o, media);
+        wheel_want(o, 0, now);
+        return;
+    }
     if (keyboard_send(keys)) {
         static long seen_at;
         if (!o->raw) out_release(o), o->raw = 1;
@@ -1068,6 +1077,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
+        else if (!strcmp(argv[i], "--uinput"))
+            keyboard_virtual_enabled = 1;
         else if (!strcmp(argv[i], "-n"))
             dry = 1;
         #ifdef Q2_GATT
@@ -1077,7 +1088,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-c"))
             clear = 1;
         else
-            return say("usage: q2-devices [-v] [-n] [-c]"), 2;
+            return say("usage: q2-devices [-v] [-n] [-c] [--uinput]"), 2;
     }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
