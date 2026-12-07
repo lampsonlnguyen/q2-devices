@@ -1086,7 +1086,7 @@ int main(int argc, char **argv) {
     sigaction(SIGINT, &sa, 0);
     signal(SIGPIPE, SIG_IGN);
 #ifdef Q2_GATT
-    if (ble) return keyboard_gatt_run(ble);
+    if (ble) return !strcmp(ble,"auto") ? keyboard_gatt_auto() : keyboard_gatt_run(ble);
 #endif
     ufd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     o.keyfd = o.wheelfd = -1;
