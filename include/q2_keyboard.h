@@ -10,6 +10,8 @@
 typedef struct {
     uint8_t keys[32];
     int caps;
+    unsigned repeat_usage;
+    uint64_t repeat_at, last_report;
 } q2_keyboard;
 typedef void (*q2_key_fn)(void *ctx, unsigned usage, int pressed, unsigned mods, int ascii);
 
@@ -66,5 +68,34 @@ static inline int q2_keyboard_feed(q2_keyboard *k, const char *msg, size_t n,
                 callback(ctx,u,1,mods,q2_key_ascii(u,mods,k->caps));
     }
     return 1;
+}
+/* Optional timed API: repeat printable keys, Backspace, Delete and arrows.
+ * The transport periodically refreshes snapshots while a key is held. */
+static inline int q2_keyboard_feed_at(q2_keyboard *k,const char *msg,size_t n,
+                                      uint64_t now,q2_key_fn cb,void *ctx) {
+    uint8_t old[32];
+    if (!k) return 0;
+    memcpy(old,k->keys,32);
+    if (!q2_keyboard_feed(k,msg,n,cb,ctx)) return 0;
+    k->last_report=now;
+    if (!q2_key_down(k->keys,k->repeat_usage)) k->repeat_usage=0;
+    for (unsigned u=4;u<224;u++)
+        if (q2_key_down(k->keys,u)&&!q2_key_down(old,u)&&
+            (q2_key_ascii(u,k->keys[28],k->caps)||u==42||u==76||(u>=79&&u<=82))) {
+            k->repeat_usage=u;k->repeat_at=now+400;
+        }
+    return 1;
+}
+static inline void q2_keyboard_tick(q2_keyboard *k,uint64_t now,q2_key_fn cb,void *ctx) {
+    if (!k) return;
+    if (now-k->last_report>1500) {
+        if(cb) for(unsigned u=0;u<256;u++)if(q2_key_down(k->keys,u))cb(ctx,u,0,0,0);
+        memset(k->keys,0,32);k->repeat_usage=0;return;
+    }
+    unsigned u=k->repeat_usage;
+    if(u && now>=k->repeat_at){
+        k->repeat_at=now+70;
+        if(cb)cb(ctx,u,2,k->keys[28],q2_key_ascii(u,k->keys[28],k->caps));
+    }
 }
 #endif
