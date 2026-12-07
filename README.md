@@ -10,7 +10,7 @@ A card app for the Shanling Q2, with no row of its own. It needs Q2 Pod 1.9.6 or
 - **Media remotes** that send Play/Pause, Next and Previous: Bluetooth Classic remotes, ring and steering-wheel buttons, and keyboards' media keys.
 - **Other gamepads and joysticks** over Bluetooth Classic, read by the layout they describe.
 
-Typing keyboards, and controllers that describe no gamepad or joystick, aren't read. Bluetooth LE devices can't work: the Q2's kernel has no uhid, the way in for them, so a controller that connects over LE only isn't read either.
+Generic Bluetooth Classic typing keyboards are supported experimentally. Controllers that describe no gamepad or joystick aren't read. Bluetooth LE devices can't work: the Q2's kernel has no uhid, the way in for them, so a controller that connects over LE only isn't read either.
 
 ## Pairing
 
@@ -38,6 +38,25 @@ Another gamepad works as an Xbox controller, its buttons 1 to 10 as A, B, X, Y, 
 | Next, Previous | Next, Previous |
 
 A button held is the Q2's button held, so a long press does what it does on the Q2. A remote's volume keys do nothing: the Q2 changes the volume with its wheel, and has no volume key a program can press.
+
+## Keyboard controls (experimental)
+
+Up/Down and Page Up/Page Down turn the wheel; Enter is Centre, Escape is Return,
+Left/Right are Previous/Next, and Space is Play/Pause. Other typing keys are
+available to apps via the keyboard socket, not the stock firmware text fields.
+
+An app can bind a Unix datagram socket at `/tmp/q2-devices.keyboard`. Each
+valid report sends a line `k HEX\n`, where HEX is 64 hexadecimal digits
+representing 32 bytes of HID Keyboard Usage Page 7 state. Usage U is held if
+byte U/8 has bit U%8 set. This includes modifiers E0–E7. Compare snapshots to
+detect presses and releases; implement layout, text conversion and repeat in
+the receiving app. On disconnect, an all-zero snapshot is sent. While a
+receiver is bound, navigation is suppressed but media keys retain their system
+behavior. A full queue may drop snapshots; the next report resynchronizes.
+The app must remove its socket when exiting.
+
+The existing one-device limit still applies. BLE keyboards are not supported
+by this implementation. Pairing and input require real Q2 validation.
 
 ## A gamepad's buttons
 
