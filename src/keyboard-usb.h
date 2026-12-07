@@ -76,3 +76,36 @@ static int usb_keyboard_run(const char *path) {
     if(o.wheelfd>=0)close(o.wheelfd);
     return 0;
 }
+
+/* Background USB scanner for the existing service. Only one input device is
+ * routed at a time. Never claim interfaces or change USB roles. */
+static int usb_auto_fd=-1;
+static long usb_auto_at;
+static struct link usb_auto_link;
+static void usb_auto_stop(struct out *o) {
+    if(usb_auto_fd<0)return;
+    close(usb_auto_fd);usb_auto_fd=-1;
+    link_close(&usb_auto_link,o,"USB disconnected or Bluetooth took priority");
+}
+static void usb_auto_poll(struct out *o,long now,int bluetooth_active) {
+    if(bluetooth_active){usb_auto_stop(o);return;}
+    if(usb_auto_fd<0){
+        if(now<usb_auto_at)return;
+        usb_auto_at=now+1000;
+        glob_t paths={0};
+        if(!glob("/dev/hidraw*",0,NULL,&paths))
+            for(size_t i=0;i<paths.gl_pathc && usb_auto_fd<0;i++)
+                usb_auto_fd=usb_keyboard_open(paths.gl_pathv[i],&usb_auto_link);
+        globfree(&paths);
+        if(usb_auto_fd<0)return;
+        say("USB HID keyboard connected");
+    }
+    for(unsigned i=0;i<16;i++){
+        u8 buf[4096],keys[32];unsigned media;
+        ssize_t n=read(usb_auto_fd,buf,sizeof buf);
+        if(n<0&&(errno==EAGAIN||errno==EINTR))return;
+        if(n<=0){usb_auto_stop(o);return;}
+        if(keyboard_read(&usb_auto_link,buf,(int)n,keys,&media))
+            keyboard_output(o,keys,media,now);
+    }
+}
