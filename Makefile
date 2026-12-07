@@ -30,7 +30,8 @@ dist/devices.zip: $(DIST)/q2-devices $(DIST)/q2app $(DIST)/run
 	cd dist && rm -f devices.zip && zip -qX devices.zip .devices/q2app .devices/run .devices/q2-devices
 	@ls -l $@
 
-build/host/check: tests/check.c src/devices.c
+build/q2/devices.o: src/keyboard-uinput.h
+build/host/check: tests/check.c src/devices.c src/keyboard-uinput.h
 	@mkdir -p build/host
 	cc $(HOST_CFLAGS) -o $@ tests/check.c
 check: build/host/check
@@ -40,3 +41,17 @@ check: build/host/check
 clean:
 	rm -rf build dist
 .PHONY: all check clean
+
+# Optional standalone BLE binary. Keep the normal card build dependency-free.
+# Use only target pkg-config metadata; never link host GLib into MIPS.
+GATT_PKG = env PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=$(SYSROOT) PKG_CONFIG_LIBDIR=$(SYSROOT)/usr/lib/pkgconfig:$(SYSROOT)/lib/pkgconfig:$(SYSROOT)/usr/share/pkgconfig:$(SYSROOT)/usr/lib/mipsel-linux-gnu/pkgconfig pkg-config
+gatt-check:
+	$(GATT_PKG) --exists gio-2.0
+	$(GATT_PKG) --cflags --libs gio-2.0
+build/q2/devices-gatt.o: src/devices.c src/keyboard-gatt.h src/keyboard-uinput.h
+	@mkdir -p build/q2
+	$(CC_Q2) $(CFLAGS) -DQ2_GATT $$($(GATT_PKG) --cflags gio-2.0) -c $< -o $@
+gatt: gatt-check build/q2/devices-gatt.o build/q2/crt-q2.o
+	@mkdir -p dist
+	ld.lld $(LDFLAGS_Q2) -o dist/q2-devices-gatt build/q2/devices-gatt.o build/q2/crt-q2.o $(Q2_LIBS) $$($(GATT_PKG) --libs gio-2.0) -rpath-link $(SYSROOT)/lib -rpath-link $(SYSROOT)/usr/lib
+.PHONY: gatt gatt-check
