@@ -1051,11 +1051,17 @@ static void report(struct link *l, struct out *o, const u8 *buf, int n, long now
 
 #ifndef NO_MAIN
 static void on_term(int sig) { quit = sig; }
+#ifdef Q2_GATT
+#include "keyboard-gatt.h"
+#endif
 
 int main(int argc, char **argv) {
     struct out o;
     struct link l;
     int clear = 0;
+#ifdef Q2_GATT
+    const char *ble = NULL;
+#endif
     memset(&o, 0, sizeof o);
     memset(&l, 0, sizeof l);
     link_reset(&l);
@@ -1064,6 +1070,10 @@ int main(int argc, char **argv) {
             verbose = 1;
         else if (!strcmp(argv[i], "-n"))
             dry = 1;
+        #ifdef Q2_GATT
+        else if (!strcmp(argv[i], "--ble") && i + 1 < argc)
+            ble = argv[++i];
+        #endif
         else if (!strcmp(argv[i], "-c"))
             clear = 1;
         else
@@ -1075,6 +1085,9 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, 0);
     sigaction(SIGINT, &sa, 0);
     signal(SIGPIPE, SIG_IGN);
+#ifdef Q2_GATT
+    if (ble) return keyboard_gatt_run(ble);
+#endif
     ufd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     o.keyfd = o.wheelfd = -1;
     out_open(&o);
