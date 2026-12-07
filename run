@@ -28,9 +28,11 @@ fi
     trap end TERM INT
     delay=5
     clear=
+    keyboard="--uinput --usb-background"
+    [ -f /mnt/mmc/.devices/legacy-input ] && keyboard=
     failed=
     while :; do
-        /tmp/q2-devices.bin $clear &
+        /tmp/q2-devices.bin $clear $keyboard &
         child=$!
         wait $child
         code=$?

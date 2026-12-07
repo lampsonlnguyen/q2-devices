@@ -588,6 +588,31 @@ int main(void) {
         CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) && !media,
               "disconnect clears keyboard and media");
     }
+    {
+        int p[2];
+        CHECK(keyboard_linux_code(4)==30 && keyboard_linux_code(29)==44 &&
+              keyboard_linux_code(40)==28 && keyboard_linux_code(225)==42 &&
+              keyboard_linux_code(256)==0,"Linux key mapping");
+        if(pipe(p)==0) {
+            keyboard_virtual_fd=p[1];
+            u8 k[32]={0};
+            struct q2_ui_event e[4];
+            k[0]=1u<<4;k[28]=2;
+            CHECK(keyboard_virtual_apply(k),"virtual keyboard press");
+            ssize_t n=read(p[0],e,sizeof e);
+            CHECK(n==3*sizeof e[0] && e[0].code==42 && e[0].value==1 &&
+                  e[1].code==30 && e[1].value==1 && e[2].type==EV_SYN,
+                  "shift before letter");
+            CHECK(keyboard_virtual_apply(k),"unchanged snapshot");
+            memset(k,0,sizeof k);
+            CHECK(keyboard_virtual_apply(k),"virtual keyboard release");
+            n=read(p[0],e,sizeof e);
+            CHECK(n==3*sizeof e[0] && e[0].code==30 && e[0].value==0 &&
+                  e[1].code==42 && e[1].value==0 && e[2].type==EV_SYN,
+                  "letter released before shift");
+            keyboard_virtual_close();close(p[0]);
+        } else CHECK(0,"virtual keyboard pipe");
+    }
     printf("%d of %d checks failed\n", fails, checks);
     return fails != 0;
 }

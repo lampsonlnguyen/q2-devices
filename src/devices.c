@@ -881,6 +881,8 @@ static int __attribute__((unused)) keyboard_gatt_read(struct link *l, unsigned i
     return keyboard_read(l, framed, n + 1, keys, media);
 }
 
+#include "keyboard-uinput.h"
+
 static int keyboard_down(const u8 keys[32], unsigned u) {
     return !!(keys[u / 8] & (1u << (u % 8)));
 }
@@ -932,6 +934,7 @@ static void link_close(struct link *l, struct out *o, const char *why) {
     if (l->kind == KEYBOARD) {
         const u8 empty[32] = {0};
         keyboard_send(empty);
+        keyboard_virtual_close();
     }
     link_reset(l);
     raw_send(&l->pad); /* a reading game lets go too */
@@ -975,6 +978,12 @@ static void keyboard_output(struct out *o, const u8 keys[32], unsigned media, lo
     struct want w;
     if (dry) return;
     out_open(o);
+    if (keyboard_virtual_open() && keyboard_virtual_apply(keys)) {
+        if (!o->raw) out_release(o), o->raw = 1;
+        keys_apply(o, media);
+        wheel_want(o, 0, now);
+        return;
+    }
     if (keyboard_send(keys)) {
         static long seen_at;
         if (!o->raw) out_release(o), o->raw = 1;
@@ -1051,6 +1060,7 @@ static void report(struct link *l, struct out *o, const u8 *buf, int n, long now
 
 #ifndef NO_MAIN
 static void on_term(int sig) { quit = sig; }
+#include "keyboard-usb.h"
 #ifdef Q2_GATT
 #include "keyboard-gatt.h"
 #endif
@@ -1058,7 +1068,8 @@ static void on_term(int sig) { quit = sig; }
 int main(int argc, char **argv) {
     struct out o;
     struct link l;
-    int clear = 0;
+    int clear = 0, usb_background = 0;
+    const char *usb = NULL;
 #ifdef Q2_GATT
     const char *ble = NULL;
 #endif
@@ -1068,6 +1079,12 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
+        else if (!strcmp(argv[i], "--usb-background"))
+            usb_background = 1;
+        else if (!strcmp(argv[i], "--usb") && i+1<argc)
+            usb=argv[++i];
+        else if (!strcmp(argv[i], "--uinput"))
+            keyboard_virtual_enabled = 1;
         else if (!strcmp(argv[i], "-n"))
             dry = 1;
         #ifdef Q2_GATT
@@ -1077,7 +1094,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-c"))
             clear = 1;
         else
-            return say("usage: q2-devices [-v] [-n] [-c]"), 2;
+            return say("usage: q2-devices [-v] [-n] [-c] [--uinput] [--usb PATH|auto] [--usb-background]"), 2;
     }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -1085,8 +1102,9 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, 0);
     sigaction(SIGINT, &sa, 0);
     signal(SIGPIPE, SIG_IGN);
+    if (usb) return usb_keyboard_run(usb);
 #ifdef Q2_GATT
-    if (ble) return keyboard_gatt_run(ble);
+    if (ble) return !strcmp(ble,"auto") ? keyboard_gatt_auto() : keyboard_gatt_run(ble);
 #endif
     ufd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     o.keyfd = o.wheelfd = -1;
@@ -1136,7 +1154,9 @@ int main(int argc, char **argv) {
                     close(c);
             }
         }
+        if (usb_background) usb_auto_poll(&o, now, l.ctrl >= 0 || l.intr >= 0);
         int wait = wheel_run(&o, now);
+        if (usb_background && (wait < 0 || wait > 100)) wait = 100;
         if (lc < 0 || li < 0 || hci < 0) {
             long t = retry_at - now;
             if (wait < 0 || t < wait) wait = t < 0 ? 0 : (int)t;
@@ -1166,6 +1186,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (l.ctrl >= 0) link_close(&l, &o, "replaced");
+                usb_auto_stop(&o);
                 l.ctrl = fd, memcpy(l.mac, a.mac, 6), link_kind(&l);
                 say("%s opened control", s);
                 pend = 0;
@@ -1227,6 +1248,7 @@ int main(int argc, char **argv) {
                 report(&l, &o, buf, n, now);
         }
     }
+    usb_auto_stop(&o);
     link_close(&l, &o, "stopped");
     ertm_restore();
     say("stopped");
