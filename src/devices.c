@@ -1174,7 +1174,7 @@ int main(int argc, char **argv) {
         if (p[3].revents & (POLLIN | POLLERR | POLLHUP)) {
             int n = (int)read(l.ctrl, buf, sizeof buf);
             if (n <= 0) {
-                char why[40];
+                char why[64];
                 snprintf(why, sizeof why, "control closed, read %d errno %d", n, n < 0 ? errno : 0);
                 link_close(&l, &o, why);
             } else if (verbose || dry) {
@@ -1185,7 +1185,7 @@ int main(int argc, char **argv) {
         if (l.intr >= 0 && (p[4].revents & (POLLIN | POLLERR | POLLHUP))) {
             int n = (int)read(l.intr, buf, sizeof buf);
             if (n <= 0) {
-                char why[40];
+                char why[64];
                 snprintf(why, sizeof why, "interrupt closed, read %d errno %d", n,
                          n < 0 ? errno : 0);
                 link_close(&l, &o, why);
