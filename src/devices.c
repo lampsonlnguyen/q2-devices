@@ -278,7 +278,16 @@ static int input_open(const char *name) {
     char *at = strstr(buf, want), *h = at ? strstr(at, "H: Handlers=") : 0,
          *e = h ? strstr(h, "event") : 0;
     if (!e) return -1;
-    snprintf(path, sizeof path, "/dev/input/event%d", atoi(e + 5));
+    /* Copy the decimal event number directly. New glibc headers may inline
+     * atoi as __isoc23_strtol, which is absent from the Q2's glibc 2.28. */
+    const char *number = e + 5;
+    unsigned digits = 0;
+    while (number[digits] >= '0' && number[digits] <= '9') {
+        if (++digits > 10) return -1;
+    }
+    if (!digits || (number[digits] && number[digits] != ' ' &&
+                    number[digits] != '\t' && number[digits] != '\n')) return -1;
+    snprintf(path, sizeof path, "/dev/input/event%.*s", (int)digits, number);
     return open(path, O_WRONLY | O_CLOEXEC);
 }
 
