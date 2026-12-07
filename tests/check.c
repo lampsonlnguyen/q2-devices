@@ -574,6 +574,17 @@ int main(void) {
         CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) &&
               !keyboard_down(keys,4) && media == K_PLAY, "release keyboard only");
         link_reset(&kl);
+        CHECK(keyboard_gatt_read(&kl,1,1,press+1,sizeof press-1,keys,&media) &&
+              keyboard_down(keys,4) && keyboard_down(keys,0xe1), "BLE input report");
+        CHECK(keyboard_gatt_read(&kl,2,1,mpress+1,sizeof mpress-1,keys,&media) &&
+              media == K_PLAY && keyboard_down(keys,4), "BLE separate media report");
+        CHECK(!keyboard_gatt_read(&kl,1,2,press+1,sizeof press-1,keys,&media) &&
+              !keyboard_gatt_read(&kl,0,1,press+1,sizeof press-1,keys,&media) &&
+              !keyboard_gatt_read(&kl,256,1,press+1,sizeof press-1,keys,&media) &&
+              !keyboard_gatt_read(&kl,1,1,press+1,1,keys,&media), "reject invalid BLE notifications");
+        CHECK(keyboard_gatt_read(&kl,1,1,release+1,sizeof release-1,keys,&media) &&
+              !keyboard_down(keys,4) && media == K_PLAY, "BLE release preserves media");
+        link_reset(&kl);
         CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) && !media,
               "disconnect clears keyboard and media");
     }
