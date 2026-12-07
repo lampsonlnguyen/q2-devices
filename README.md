@@ -58,6 +58,38 @@ The app must remove its socket when exiting.
 The existing one-device limit still applies. BLE keyboards are not supported
 by this implementation. Pairing and input require real Q2 validation.
 
+## Experimental Bluetooth LE keyboards
+
+The optional GATT driver uses BlueZ D-Bus and GIO to receive HID reports
+without UHID. It is not included in the default card package yet.
+
+Build with the Q2 target sysroot (including target GIO headers, libraries and
+pkg-config metadata):
+
+```sh
+make gatt-check
+make gatt
+```
+
+For a controlled hardware test, stop the normal Devices service first and
+keep Bluetooth enabled. Pair and connect the keyboard through the system
+settings, then run the experimental binary on Q2:
+
+```sh
+./q2-devices-gatt --ble auto
+```
+
+Auto mode discovers already paired, connected HID peers and subscribes again
+after BlueZ reconnects them. It does not initiate pairing or force connections.
+A specific BlueZ device object path may be supplied instead of auto.
+Use -n for a no-input-injection diagnostic run. Do not run the Classic and
+experimental BLE modes simultaneously: they currently share the Q2 input
+outputs. Stop the experimental process before restarting the normal service.
+
+Only HID Report mode is implemented; boot-only devices, automatic pairing,
+simultaneous peripherals and actual target runtime compatibility are unverified.
+The host CI build does not establish availability of GIO on the Q2.
+
 ## A gamepad's buttons
 
 `.devices/buttons` on the card sets another gamepad's buttons: a line for each gamepad, its name as the Bluetooth list shows it, `=`, then what its buttons 1, 2, 3 and on are, each one of `A B X Y LB RB View Menu Xbox LS RS Up Down Left Right`, or `-` for none. Buttons after the line's last word keep their places above. Devices reads the line when the gamepad connects, and an update leaves the file.
