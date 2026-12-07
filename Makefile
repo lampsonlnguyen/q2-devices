@@ -30,7 +30,8 @@ dist/devices.zip: $(DIST)/q2-devices $(DIST)/q2app $(DIST)/run
 	cd dist && rm -f devices.zip && zip -qX devices.zip .devices/q2app .devices/run .devices/q2-devices
 	@ls -l $@
 
-build/host/check: tests/check.c src/devices.c
+build/q2/devices.o: src/keyboard-uinput.h
+build/host/check: tests/check.c src/devices.c src/keyboard-uinput.h
 	@mkdir -p build/host
 	cc $(HOST_CFLAGS) -o $@ tests/check.c
 check: build/host/check
@@ -47,7 +48,7 @@ GATT_PKG = env PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=$(SYSROOT) PKG_CONFIG_LIB
 gatt-check:
 	$(GATT_PKG) --exists gio-2.0
 	$(GATT_PKG) --cflags --libs gio-2.0
-build/q2/devices-gatt.o: src/devices.c src/keyboard-gatt.h
+build/q2/devices-gatt.o: src/devices.c src/keyboard-gatt.h src/keyboard-uinput.h
 	@mkdir -p build/q2
 	$(CC_Q2) $(CFLAGS) -DQ2_GATT $$($(GATT_PKG) --cflags gio-2.0) -c $< -o $@
 gatt: gatt-check build/q2/devices-gatt.o build/q2/crt-q2.o
