@@ -567,6 +567,9 @@ int main(void) {
         const u8 rollover[] = {1,0,0,1,1,1,1,1,1};
         CHECK(!keyboard_read(&kl,rollover,sizeof rollover,keys,&media), "reject rollover");
         CHECK(!keyboard_read(&kl,press,2,keys,&media), "reject short report");
+        const u8 invalid[] = {1,0,0,0x70,0,0,0,0,0};
+        CHECK(keyboard_read(&kl,invalid,sizeof invalid,keys,&media) &&
+              !keyboard_down(keys,0x70), "ignore usage outside descriptor range");
         const u8 release[] = {1,0,0,0,0,0,0,0,0};
         CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) &&
               !keyboard_down(keys,4) && media == K_PLAY, "release keyboard only");
