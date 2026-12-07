@@ -442,7 +442,7 @@ static int raw_send(const struct pad *p) {
 #define FIELDS 16
 struct field {
     u8 id, array, has_min, cut;
-    u16 page, size, count, umin, nu, u[8];
+    u16 page, size, count, umin, umax, nu, u[8];
     unsigned bit;
     int lmin, lmax;
 };
@@ -454,7 +454,7 @@ struct hid {
 
 static void hid_parse(const u8 *d, int n, struct hid *h) {
     static unsigned bits[256]; /* each report's bits so far */
-    unsigned page = 0, upage = 0, size = 0, count = 0, umin = 0, nu = 0, u[8], id = 0;
+    unsigned page = 0, upage = 0, size = 0, count = 0, umin = 0, umax = 0, nu = 0, u[8], id = 0;
     int lmin = 0, lmax = 0, has_min = 0;
     memset(h, 0, sizeof *h);
     memset(bits, 0, sizeof bits);
@@ -498,10 +498,11 @@ static void hid_parse(const u8 *d, int n, struct hid *h) {
             break;
         case 0x18:
             if (sz == 4) upage = v >> 16;
-            umin = v & 0xffff, has_min = 1;
+            umin = v & 0xffff, umax = 0xffff, has_min = 1;
             break;
         case 0x28:
-            break; /* Usage Maximum: the count bounds a field */
+            umax = v & 0xffff;
+            break;
         case 0xa0: /* a collection: an application Gamepad or Joystick is a controller */
             if (v == 1 && (upage ? upage : page) == 1 && nu && (u[0] == 4 || u[0] == 5))
                 h->gamepad = 1;
@@ -512,12 +513,12 @@ static void hid_parse(const u8 *d, int n, struct hid *h) {
         case 0x80: { /* Input */
             unsigned fp = upage ? upage : page;
             int pad = h->gamepad && (fp == 1 || fp == 2 || fp == 9);
-            if ((fp == 0x0c || fp == 7 || pad) && !(v & 1) && size && size <= 16 && count &&
+            if ((fp == 0x0c || fp == 7 || pad) && !(v & 1) && size && size <= 16 && count && count <= 4096 &&
                 h->nf < FIELDS && (nu || has_min)) {
                 struct field *f = &h->f[h->nf++];
                 f->id = (u8)id, f->array = !(v & 2), f->has_min = (u8)has_min;
                 f->page = (u16)fp, f->size = (u16)size, f->count = (u16)count;
-                f->umin = (u16)umin, f->nu = (u16)(nu < 8 ? nu : 8), f->cut = nu > 8,
+                f->umin = (u16)umin, f->umax = (u16)umax, f->nu = (u16)(nu < 8 ? nu : 8), f->cut = nu > 8,
                 f->lmin = lmin, f->lmax = lmax, f->bit = bits[id];
                 for (unsigned k = 0; k < f->nu; ++k) f->u[k] = (u16)u[k];
             }
@@ -846,6 +847,7 @@ static int keyboard_read(struct link *l, const u8 *r, int n, u8 keys[32], unsign
         for (unsigned c = 0; c < f->count; ++c) {
             long u = field_get(f, r, n, c, &v);
             if (u <= 0 || (!f->array && !v)) continue;
+            if (f->has_min && (u < f->umin || u > f->umax)) continue;
             if (f->page == 7 && u <= 3) return 0;
             if (f->page == 7 && u < 256) next[u / 8] |= 1u << (u % 8);
             m |= media_key(f->page, (unsigned)u);
@@ -918,6 +920,7 @@ static void link_close(struct link *l, struct out *o, const char *why) {
     link_reset(l);
     raw_send(&l->pad); /* a reading game lets go too */
     out_release(o);    /* nothing stays held */
+    o->raw = 0;
 }
 
 /* Whether the device is bonded: bluetoothd keeps a [LinkKey] in its info file. Only a bonded
@@ -958,7 +961,12 @@ static void report(struct link *l, struct out *o, const u8 *buf, int n, long now
         u8 keys[32];
         unsigned media;
         struct want w;
-        if (!keyboard_read(l, buf + 1, n - 1, keys, &media)) return;
+        if (!keyboard_read(l, buf + 1, n - 1, keys, &media)) {
+            if (verbose || dry) say("keyboard report ignored (%d bytes)", n - 1);
+            return;
+        }
+        if (verbose || dry) say("keyboard report accepted (%d bytes), media %x", n - 1, media);
+        if (dry) return;
         out_open(o);
         if (keyboard_send(keys)) {
             static long seen_at;
