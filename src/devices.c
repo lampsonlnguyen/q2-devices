@@ -865,6 +865,22 @@ static int keyboard_read(struct link *l, const u8 *r, int n, u8 keys[32], unsign
     return 1;
 }
 
+/* HOGP Report characteristics omit the report ID from their value. The
+ * Report Reference descriptor supplies the ID and type separately. Normalize
+ * input reports for the shared Classic decoder without changing its state on
+ * malformed notifications. A transport must verify the peer is bonded first. */
+static int __attribute__((unused)) keyboard_gatt_read(struct link *l, unsigned id, unsigned type,
+                              const u8 *value, int n, u8 keys[32], unsigned *media) {
+    u8 framed[256];
+    if (type != 1 || id > 255 || !value || n <= 0 || n > 255 ||
+        !l->hid.keyboard || (l->hid.ids ? !id : id != 0))
+        return 0;
+    if (!l->hid.ids) return keyboard_read(l, value, n, keys, media);
+    framed[0] = (u8)id;
+    memcpy(framed + 1, value, (size_t)n);
+    return keyboard_read(l, framed, n + 1, keys, media);
+}
+
 static int keyboard_down(const u8 keys[32], unsigned u) {
     return !!(keys[u / 8] & (1u << (u % 8)));
 }
