@@ -28,8 +28,8 @@ fi
     trap end TERM INT
     delay=5
     clear=
-    keyboard=
-    [ -f /mnt/mmc/.devices/uinput ] && keyboard=--uinput
+    keyboard="--uinput --usb-background"
+    [ -f /mnt/mmc/.devices/legacy-input ] && keyboard=
     failed=
     while :; do
         /tmp/q2-devices.bin $clear $keyboard &
