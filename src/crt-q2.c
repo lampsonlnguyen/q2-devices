@@ -24,6 +24,18 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 
+/* glibc 2.33+ headers no longer publish these version macros. The Q2
+ * runtime is glibc 2.28 MIPS o32, whose bits/stat.h specifies 3 and 1.
+ * Preserve values provided by older target headers. */
+#if defined(__mips__) && defined(_MIPS_SIM) && _MIPS_SIM == 1
+#ifndef _STAT_VER
+#define _STAT_VER 3
+#endif
+#ifndef _MKNOD_VER
+#define _MKNOD_VER 1
+#endif
+#endif
+
 /* glibc's MIPS __start: main, argc, argv, no init or fini, the loader's
  * rtld_fini, stack_end.
  * ponytail: no init, so .init_array (C++ or constructor attributes) does not
