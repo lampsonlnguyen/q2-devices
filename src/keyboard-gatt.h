@@ -165,6 +165,7 @@ static int keyboard_gatt_run(const char *device) {
     }
 done:
     if(sub)g_dbus_connection_signal_unsubscribe(g.bus,sub);
+    keyboard_virtual_close();
     if(g.count){const u8 empty[32]={0};keyboard_send(empty);out_release(&g.out);}
     for(unsigned i=0;i<g.count;i++){
         GVariant *r=gatt_call(g.bus,g.paths[i],GATT_CHAR,"StopNotify",NULL,NULL);
