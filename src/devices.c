@@ -1068,7 +1068,7 @@ static void on_term(int sig) { quit = sig; }
 int main(int argc, char **argv) {
     struct out o;
     struct link l;
-    int clear = 0;
+    int clear = 0, usb_background = 0;
     const char *usb = NULL;
 #ifdef Q2_GATT
     const char *ble = NULL;
@@ -1079,6 +1079,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
+        else if (!strcmp(argv[i], "--usb-background"))
+            usb_background = 1;
         else if (!strcmp(argv[i], "--usb") && i+1<argc)
             usb=argv[++i];
         else if (!strcmp(argv[i], "--uinput"))
@@ -1092,7 +1094,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-c"))
             clear = 1;
         else
-            return say("usage: q2-devices [-v] [-n] [-c] [--uinput]"), 2;
+            return say("usage: q2-devices [-v] [-n] [-c] [--uinput] [--usb PATH|auto] [--usb-background]"), 2;
     }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -1152,7 +1154,9 @@ int main(int argc, char **argv) {
                     close(c);
             }
         }
+        if (usb_background) usb_auto_poll(&o, now, l.ctrl >= 0 || l.intr >= 0);
         int wait = wheel_run(&o, now);
+        if (usb_background && (wait < 0 || wait > 100)) wait = 100;
         if (lc < 0 || li < 0 || hci < 0) {
             long t = retry_at - now;
             if (wait < 0 || t < wait) wait = t < 0 ? 0 : (int)t;
@@ -1182,6 +1186,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (l.ctrl >= 0) link_close(&l, &o, "replaced");
+                usb_auto_stop(&o);
                 l.ctrl = fd, memcpy(l.mac, a.mac, 6), link_kind(&l);
                 say("%s opened control", s);
                 pend = 0;
@@ -1243,6 +1248,7 @@ int main(int argc, char **argv) {
                 report(&l, &o, buf, n, now);
         }
     }
+    usb_auto_stop(&o);
     link_close(&l, &o, "stopped");
     ertm_restore();
     say("stopped");
