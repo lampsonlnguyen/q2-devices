@@ -65,8 +65,8 @@ through /dev/uinput (or /dev/input/uinput or /dev/misc/uinput). No Q2 firmware
 changes are needed to create the device if the running kernel exposes uinput.
 Whether demo's native text fields consume its events is not yet verified.
 
-To opt in to the Classic background service, create an empty file named
-`uinput` in the SD card's `.devices` directory and restart Bluetooth.
+The background service enables virtual keyboard and USB scanning by default.
+Create `.devices/legacy-input` and restart Bluetooth to opt out.
 For a controlled manual test with the normal Devices service stopped, run
 `q2-devices --uinput`. The experimental BLE binary accepts
 `q2-devices-gatt --uinput --ble auto`.
@@ -74,8 +74,7 @@ For a controlled manual test with the normal Devices service stopped, run
 Ordinary typing keys and modifiers are emitted as Linux EV_KEY events; the
 kernel handles repeat. Media controls retain the existing Q2 path.
 If uinput cannot be opened or configured, the previous socket/navigation
-behavior remains available. Remove the marker and restart Bluetooth to
-disable the experiment. Creating the device does not prove the firmware
+behavior remains available. Create the legacy-input marker and restart Bluetooth to disable the experiment. Creating the device does not prove the firmware
 will discover it dynamically or interpret its key codes as characters.
 
 ## Experimental Bluetooth LE keyboards
@@ -169,3 +168,20 @@ The Xbox decoder, the button mapping, the wheel finger and the game feed are Car
 ## Licence
 
 GPL-3.0-only. `src/crt-q2.c` is GPL-2.0-or-later, from q2-groovebox.
+
+## USB keyboards (experimental)
+
+The normal service scans USB hidraw interfaces while Bluetooth is enabled.
+A connected Bluetooth input device takes priority; USB resumes when it disconnects.
+For USB-only testing with the normal service stopped, run:
+
+```sh
+q2-devices --usb auto --uinput
+````
+
+Requires USB host mode, a USB HID keyboard interface exposed as /dev/hidrawN,
+and uinput for virtual Linux keyboard output. USB receivers with a keyboard HID
+interface may work. The service does not switch USB roles or detach kernel drivers.
+Native text entry, target build and actual USB host support require physical testing.
+The default service still stops when Bluetooth is disabled. BLE requires the
+optional GIO build and standalone mode; it is not enabled in the standard package.
