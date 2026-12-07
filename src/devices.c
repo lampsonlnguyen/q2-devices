@@ -971,34 +971,39 @@ static void link_kind(struct link *l) {
     say("%s: %s", s, name[l->kind]);
 }
 
+static void keyboard_output(struct out *o, const u8 keys[32], unsigned media, long now) {
+    struct want w;
+    if (dry) return;
+    out_open(o);
+    if (keyboard_send(keys)) {
+        static long seen_at;
+        if (!o->raw) out_release(o), o->raw = 1;
+        if (!seen_at || now - seen_at >= SEEN_MS) {
+            file_put(SEEN, "1");
+            seen_at = now;
+        }
+        keys_apply(o, media);
+        wheel_want(o, 0, now);
+    } else {
+        if (o->raw) out_release(o), o->raw = 0;
+        keyboard_map(keys, media, &w);
+        keys_apply(o, w.keys);
+        wheel_want(o, w.wheel, now);
+    }
+}
+
 static void report(struct link *l, struct out *o, const u8 *buf, int n, long now) {
     if (n < 2 || buf[0] != 0xa1) return; /* DATA | Input */
     if (l->kind == KEYBOARD) {
         u8 keys[32];
         unsigned media;
-        struct want w;
         if (!keyboard_read(l, buf + 1, n - 1, keys, &media)) {
             if (verbose || dry) say("keyboard report ignored (%d bytes)", n - 1);
             return;
         }
         if (verbose || dry) say("keyboard report accepted (%d bytes), media %x", n - 1, media);
         if (dry) return;
-        out_open(o);
-        if (keyboard_send(keys)) {
-            static long seen_at;
-            if (!o->raw) out_release(o), o->raw = 1;
-            if (!seen_at || now - seen_at >= SEEN_MS) {
-                file_put(SEEN, "1");
-                seen_at = now;
-            }
-            keys_apply(o, media);
-            wheel_want(o, 0, now);
-        } else {
-            if (o->raw) out_release(o), o->raw = 0;
-            keyboard_map(keys, media, &w);
-            keys_apply(o, w.keys);
-            wheel_want(o, w.wheel, now);
-        }
+        keyboard_output(o, keys, media, now);
         return;
     }
     /* a remote presses its keys, held as it holds them; no game feed */
