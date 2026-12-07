@@ -16,3 +16,7 @@ jobs:
         run: make check
       - name: Compile daemon with strict warnings
         run: cc -D_GNU_SOURCE -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fno-strict-aliasing src/devices.c -o /tmp/q2-devices-host
+      - name: Install GATT build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
+      - name: Compile optional BlueZ GATT transport
+        run: cc -D_GNU_SOURCE -DQ2_GATT -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fno-strict-aliasing $(pkg-config --cflags gio-2.0) src/devices.c -o /tmp/q2-devices-gatt $(pkg-config --libs gio-2.0)
