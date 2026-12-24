@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Q2 sysroot `make` needs: Debian's glibc 2.28 headers and the stock firmware's libc and loader.
+# The Q2 sysroot `make` needs: Debian's glibc 2.28 headers and the stock firmware's libraries.
 set -euo pipefail
 if [[ $# != 2 ]]; then
     echo "Usage: bash tools/mksysroot.sh 'Q2 Firmware V1.36.zip' SYSROOT" >&2
@@ -26,10 +26,11 @@ gnu="$scratch/usr/include/mipsel-linux-gnu/gnu"
 cp "$gnu/stubs-o32_hard.h" "$gnu/stubs-o32_hard_2008.h"
 unzip -p "$stock" 'Q2 Firmware V1.36/update.tar' |
     tar -xOf - recovery-update/rootfs.squashfs > "$scratch/rootfs.squashfs"
-unsquashfs -no-progress -d "$scratch/root" "$scratch/rootfs.squashfs" lib > /dev/null
+unsquashfs -no-progress -d "$scratch/root" "$scratch/rootfs.squashfs" lib usr/lib > /dev/null
 mkdir -p "$sysroot/usr/include" "$sysroot/lib"
 cp -R "$scratch/usr/include/." "$sysroot/usr/include/"
-for lib in libc.so.6 ld-linux-mipsn8.so.1; do
+for lib in libc.so.6 ld-linux-mipsn8.so.1 libpthread.so.0; do
     cp -L "$scratch/root/lib/$lib" "$sysroot/lib/$lib"
 done
+cp -L "$scratch/root/usr/lib/libdbus-1.so.3" "$sysroot/lib/"
 echo "Q2 sysroot is ready at $sysroot"

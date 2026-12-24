@@ -15,11 +15,18 @@ jobs:
       - name: Run sanitizer regression suite
         run: make check
       - name: Compile daemon with strict warnings
-        run: cc -D_GNU_SOURCE -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fno-strict-aliasing src/devices.c -o /tmp/q2-devices-host
-      - name: Install GATT build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
-      - name: Compile optional BlueZ GATT transport
-        run: cc -D_GNU_SOURCE -DQ2_GATT -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -fno-strict-aliasing $(pkg-config --cflags gio-2.0) src/devices.c -o /tmp/q2-devices-gatt $(pkg-config --libs gio-2.0)
+        run: |
+          cc -D_GNU_SOURCE -std=gnu11 -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unused-parameter \
+            -fno-strict-aliasing src/devices.c -o /tmp/q2-devices-host /usr/lib/x86_64-linux-gnu/libdbus-1.so.3
+      - name: Read an LE keyboard from a stand-in bluetoothd
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q dbus-next==0.2.3
+          /tmp/venv/bin/python tests/le.py /tmp/q2-devices-host
+      - name: Read a virtual USB keyboard
+        run: |
+          sudo modprobe vhci-hcd || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe vhci-hcd; }
+          sudo python3 tests/usb.py /tmp/q2-devices-host
+
   card-app:
     runs-on: ubuntu-latest
     steps:
@@ -40,13 +47,15 @@ jobs:
           bash tools/mksysroot.sh "$RUNNER_TEMP/stock.zip" "$HOME/.cache/q2/sysroot"
       - name: Build the card app
         run: make
-      - name: Start it with the Q2's own loader and libc
+      - name: Run it with the Q2's own libraries, reading an LE keyboard
         run: |
           readelf -h dist/.devices/q2-devices | grep -E 'Class|Machine|Flags'
           code=0
           qemu-mipsel -cpu P5600 -L "$HOME/.cache/q2/sysroot" dist/.devices/q2-devices --bogus 2> out || code=$?
           cat out
           test "$code" = 2 && grep -q usage: out
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q dbus-next==0.2.3
+          /tmp/venv/bin/python tests/le.py qemu-mipsel -cpu P5600 -L "$HOME/.cache/q2/sysroot" dist/.devices/q2-devices
       - uses: actions/upload-artifact@v4
         with:
           name: devices
