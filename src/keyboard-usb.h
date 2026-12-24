@@ -49,6 +49,7 @@ static int usb_keyboard_run(const char *path) {
         say("USB HID keyboard connected");
         while(!quit){
             long now=now_ms();
+            keyboard_tick(&o,now);
             int wait=wheel_run(&o,now);
             if(wait<0 || wait>250)wait=250;
             struct pollfd p={fd,POLLIN,0};

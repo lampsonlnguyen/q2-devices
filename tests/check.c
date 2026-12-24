@@ -7,12 +7,15 @@
 #define DIR "/tmp/q2-devices-check"
 #define PAD_SOCK DIR "/pad"
 #define SEEN DIR "/seen"
+#define KEYBOARD_SOCK DIR "/keyboard"
+#define PASSKEY_FILE DIR "/passkey"
 #define CONFIG_INI DIR "/config.ini"
 #define BT_STORE DIR "/bluetooth"
 #define ERTM_PARAM DIR "/disable_ertm"
 #define ERTM_SAVE DIR "/ertm"
 #define BUTTONS_FILE DIR "/buttons"
 #include "../src/devices.c"
+#include "../include/q2_keyboard.h"
 
 static int fails, checks;
 #define CHECK(c, ...)                                                                              \
@@ -359,6 +362,110 @@ static void extra(void) {
     }
 }
 
+/* What an app's q2_keyboard callback saw: "+4a -4 r4a " */
+static char typed[256];
+static void on_key(void *ctx, unsigned u, int state, unsigned mods, int ascii) {
+    size_t n = strlen(typed);
+    snprintf(typed + n, sizeof typed - n, "%c%x%c ", state == 2 ? 'r' : state ? '+' : '-', u,
+             ascii ? ascii : '.');
+}
+static void feed(int fd, q2_keyboard *k, long now) {
+    char m[128];
+    ssize_t n;
+    typed[0] = 0;
+    while ((n = recv(fd, m, sizeof m, MSG_DONTWAIT)) > 0)
+        CHECK(q2_keyboard_feed_at(k, m, (size_t)n, (uint64_t)now, on_key, 0), "snapshot refused");
+}
+
+static void keyboards(void) {
+    struct out o;
+    struct link l;
+    struct sockaddr_un a = { AF_UNIX, KEYBOARD_SOCK };
+    q2_keyboard k;
+    u8 keys[32] = { 0 };
+    char s[256];
+    long t = 100000;
+    memset(&o, 0, sizeof o);
+    memset(&l, 0, sizeof l);
+    CHECK(!pipe(key_pipe) && !pipe(wheel_pipe), "pipes");
+    fcntl(key_pipe[0], F_SETFL, O_NONBLOCK), fcntl(wheel_pipe[0], F_SETFL, O_NONBLOCK);
+    o.keyfd = key_pipe[1], o.wheelfd = wheel_pipe[1];
+    link_reset(&l);
+    l.kind = KEYBOARD;
+    ufd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    unlink(KEYBOARD_SOCK);
+
+    /* no app: Enter, Escape and Backspace are the Q2's buttons, a letter nothing */
+#define KEY(u, on) (on ? (keys[(u) / 8] |= 1u << (u) % 8) : (keys[(u) / 8] &= ~(1u << (u) % 8)))
+#define PUT() keyboard_output(&o, keys, 0, t)
+    KEY(4, 1), PUT(), key_log(s);
+    CHECK(!*s, "a letter pressed %s", s);
+    KEY(4, 0), KEY(0x2a, 1), PUT(), key_log(s);
+    CHECK(!strcmp(s, "+103 "), "Backspace: %s", s);
+    KEY(0x2a, 0), KEY(0x28, 1), PUT(), key_log(s);
+    CHECK(!strcmp(s, "+116 -103 ") || !strcmp(s, "-103 +116 "), "Enter: %s", s);
+    CHECK(keyboard_tick(&o, t + 5000) == -1, "no refresh without an app");
+
+    /* an app opens under the held Enter: Centre is let go, and the Enter isn't typed in it */
+    int app = socket(AF_UNIX, SOCK_DGRAM, 0);
+    CHECK(!bind(app, (void *)&a, sizeof a), "bind");
+    q2_keyboard_reset(&k);
+    KEY(0xe1, 1), KEY(5, 1), PUT(), key_log(s), feed(app, &k, t);
+    CHECK(!strcmp(s, "-116 "), "Centre let go: %s", s);
+    CHECK(!q2_key_down(k.keys, 0x28) && q2_key_down(k.keys, 5), "the opening Enter isn't the app's");
+    CHECK(!strstr(typed, "28"), "the opening Enter was sent: %s", typed);
+    CHECK(strstr(typed, "+5B "), "shifted letter: %s", typed);
+    KEY(0x28, 0), PUT(), KEY(0x28, 1), PUT(), feed(app, &k, t);
+    CHECK(strstr(typed, "+28. "), "a new Enter is the app's: %s", typed);
+    KEY(0x28, 0), KEY(0xe1, 0), KEY(5, 0), PUT(), feed(app, &k, t);
+
+    /* a key held for 4 s with one report repeats throughout and is let go once */
+    KEY(4, 1), PUT(), feed(app, &k, t);
+    int repeats = 0, dropped = 0;
+    for (long end = t + 4000; t < end; t += 10) {
+        int w = keyboard_tick(&o, t);
+        CHECK(w >= 0 && w <= HELD_MS, "next refresh %d", w);
+        feed(app, &k, t);
+        dropped += strchr(typed, '-') != 0;
+        typed[0] = 0, q2_keyboard_tick(&k, (uint64_t)t, on_key, 0);
+        repeats += strchr(typed, 'r') != 0, dropped += strchr(typed, '-') != 0;
+    }
+    CHECK(repeats > 45 && !dropped, "held key: %d repeats, let go %d times", repeats, dropped);
+    KEY(4, 0), PUT(), feed(app, &k, t);
+    CHECK(!strcmp(typed, "-4. ") && keyboard_tick(&o, t + 5000) == -1, "let go: %s", typed);
+
+    /* Escape closes the app while held: not Return, until it is pressed again */
+    KEY(0x29, 1), PUT(), feed(app, &k, t), key_log(s);
+    close(app), unlink(KEYBOARD_SOCK);
+    keyboard_tick(&o, t += HELD_MS), PUT(), key_log(s);
+    CHECK(!*s && !kbd.app, "the closing Escape: %s", s);
+    KEY(0x29, 0), PUT(), KEY(0x29, 1), PUT(), key_log(s);
+    CHECK(!strcmp(s, "+103 "), "Escape again: %s", s);
+    link_close(&l, &o, "test"), key_log(s);
+    CHECK(!strcmp(s, "-103 "), "a disconnect lets go: %s", s);
+    close(ufd), ufd = -1;
+    for (int i = 0; i < 2; ++i) close(key_pipe[i]), close(wheel_pipe[i]);
+
+    /* the code to type while pairing */
+    char code[17], got[17] = { 0 };
+    const u8 ssp[] = { 4, 0x3b, 10, 1, 2, 3, 4, 5, 6, 0x39, 0x30, 0, 0 };
+    CHECK(pair_code(ssp, sizeof ssp, code) == 1 && !strcmp(code, "012345"), "passkey %s", code);
+    CHECK(!pair_code(ssp, sizeof ssp - 1, code), "a short passkey");
+    u8 pin[27] = { 1, 0x0d, 4, 23, 1, 2, 3, 4, 5, 6, 4, '8', '0', '4', '2' };
+    CHECK(pair_code(pin, sizeof pin, code) == 1 && !strcmp(code, "8042"), "PIN %s", code);
+    CHECK(!pair_code(pin, 13, code), "a short PIN");
+    pin[10] = 17;
+    CHECK(!pair_code(pin, sizeof pin, code), "a PIN's length");
+    const u8 done[] = { 4, 0x36, 7, 0, 1, 2, 3, 4, 5, 6 }, link[] = { 4, 0x03, 11, 0 };
+    CHECK(pair_code(done, sizeof done, code) == 2 && !pair_code(link, sizeof link, code), "ends");
+    passkey_put("012345");
+    int fd = open(PASSKEY_FILE, O_RDONLY);
+    CHECK(fd >= 0 && read(fd, got, 16) == 6 && !strcmp(got, "012345"), "code file %s", got);
+    if (fd >= 0) close(fd);
+    passkey_put(0);
+    CHECK(access(PASSKEY_FILE, F_OK), "code file taken away");
+}
+
 int main(void) {
     if (system("rm -rf " DIR " && mkdir -p " DIR)) return 1;
     if (pipe(wheel_pipe) || pipe(key_pipe)) return 1;
@@ -616,6 +723,7 @@ int main(void) {
         } else CHECK(0,"virtual keyboard pipe");
     }
     unsetenv("Q2_APP_DIR");
+    keyboards();
     printf("%d of %d checks failed\n", fails, checks);
     return fails != 0;
 }

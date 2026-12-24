@@ -31,7 +31,7 @@ dist/devices.zip: $(DIST)/q2-devices $(DIST)/q2app $(DIST)/run
 	@ls -l $@
 
 build/q2/devices.o: src/keyboard-uinput.h src/keyboard-usb.h
-build/host/check: tests/check.c src/devices.c src/keyboard-uinput.h
+build/host/check: tests/check.c src/devices.c src/keyboard-uinput.h include/q2_keyboard.h
 	@mkdir -p build/host
 	cc $(HOST_CFLAGS) -o $@ tests/check.c
 check: build/host/check

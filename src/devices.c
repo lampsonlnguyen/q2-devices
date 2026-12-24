@@ -48,6 +48,7 @@
 #define STICK_OFF 0x3800      /* and back under this lets it go */
 #define CONNECT_DELAY_MS 1500 /* after a link, the device's own channels first */
 #define RETRY_MS 3000         /* the HID PSMs and hci0, while missing */
+#define HELD_MS 500           /* a held key's snapshot again, for the app that reads the keyboard */
 #define SEEN_MS 2000          /* SEEN's touch, while a game reads the controller */
 #ifndef SEEN
 #define SEEN "/tmp/q2-addon.seen"
@@ -57,6 +58,9 @@
 #endif
 #ifndef KEYBOARD_SOCK
 #define KEYBOARD_SOCK "/tmp/q2-devices.keyboard"
+#endif
+#ifndef PASSKEY_FILE
+#define PASSKEY_FILE "/tmp/q2-devices.passkey" /* the code to type on a keyboard being paired */
 #endif
 #ifndef CONFIG_INI
 #define CONFIG_INI "/mnt/data/config.ini"
@@ -830,8 +834,11 @@ static int hci_open(void) {
     struct sockaddr_hci a = { AF_BT, 0, 0 };
     struct hci_filter f;
     memset(&f, 0, sizeof f);
-    f.type_mask = 1u << 4;                     /* events */
-    f.event_mask[0] = 1u << 0x03 | 1u << 0x05; /* Connection Complete, Disconnection Complete */
+    f.type_mask = 1u << 1 | 1u << 4; /* commands (a PIN's reply) and events */
+    /* Connection, Disconnection and Authentication Complete; Simple Pairing Complete and User
+     * Passkey Notification */
+    f.event_mask[0] = 1u << 0x03 | 1u << 0x05 | 1u << 0x06;
+    f.event_mask[1] = 1u << (0x36 - 32) | 1u << (0x3b - 32);
     int fd = socket(AF_BT, SOCK_RAW | SOCK_CLOEXEC, BTPROTO_HCI);
     if (fd < 0) return -1;
     if (setsockopt(fd, SOL_HCI, HCI_FILTER, &f, sizeof f) || bind(fd, (void *)&a, sizeof a)) {
@@ -839,6 +846,45 @@ static int hci_open(void) {
         return -1;
     }
     return fd;
+}
+
+/* A keyboard is paired by typing a code on it. The Q2's pairing dialog shows only a code to compare,
+ * and drops one to type, so it is read from the HCI packets here: the kernel's User Passkey
+ * Notification, or for a keyboard older than Bluetooth 2.1 the PIN bluetoothd answers with. Packet
+ * b, n bytes: 1 with the code in code, 2 when a pairing or its link ended, else 0. */
+static int pair_code(const u8 *b, int n, char code[17]) {
+    if (n >= 13 && b[0] == 4 && b[1] == 0x3b) {
+        unsigned v = b[9] | b[10] << 8 | b[11] << 16 | (unsigned)b[12] << 24;
+        if (v > 999999) return 0;
+        snprintf(code, 17, "%06u", v);
+        return 1;
+    }
+    if (n >= 11 && b[0] == 1 && b[1] == 0x0d && b[2] == 0x04) { /* PIN Code Request Reply */
+        int len = b[10];
+        if (len < 1 || len > 16 || n < 11 + len) return 0;
+        for (int i = 0; i < len; ++i)
+            if (b[11 + i] < '0' || b[11 + i] > '9') return 0;
+        memcpy(code, b + 11, (size_t)len);
+        code[len] = 0;
+        return 1;
+    }
+    return n >= 2 && b[0] == 4 && (b[1] == 0x05 || b[1] == 0x06 || b[1] == 0x36) ? 2 : 0;
+}
+
+/* The code into PASSKEY_FILE, whole (a temporary file renamed) and root's alone, for the screen that
+ * shows it; 0 takes it away. */
+static void passkey_put(const char *code) {
+    static const char tmp[] = PASSKEY_FILE ".tmp";
+    if (!code) {
+        unlink(PASSKEY_FILE);
+        return;
+    }
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    size_t n = strlen(code);
+    int ok = fd >= 0 && write(fd, code, n) == (ssize_t)n;
+    if (fd >= 0) close(fd);
+    if (!ok || rename(tmp, PASSKEY_FILE)) unlink(tmp), say("can't write the pairing code");
 }
 
 /* Full HID usage bitmap, including modifiers, across independent report IDs.
@@ -922,10 +968,24 @@ static void keyboard_map(const u8 keys[32], unsigned media, struct want *w) {
     w->wheel = down - up;
     w->keys = media;
     if (keyboard_down(keys, 0x28) || keyboard_down(keys, 0x58)) w->keys |= K_CENTRE;
-    if (keyboard_down(keys, 0x29)) w->keys |= K_RETURN;
+    if (keyboard_down(keys, 0x29) || keyboard_down(keys, 0x2a)) w->keys |= K_RETURN;
     if (keyboard_down(keys, 0x2c)) w->keys |= K_PLAY;
     if (keyboard_down(keys, 0x50)) w->keys |= K_PREV;
     if (keyboard_down(keys, 0x4f)) w->keys |= K_NEXT;
+}
+
+/* The keys held now, those let go of by a change of reader, and who reads them. */
+static struct {
+    u8 keys[32], mask[32];
+    int app, linked;
+    long sent_at, seen_at;
+} kbd;
+
+static void keyboard_reset(void) {
+    const u8 empty[32] = { 0 };
+    keyboard_send(empty);
+    keyboard_virtual_close();
+    memset(&kbd, 0, sizeof kbd);
 }
 
 static void link_reset(struct link *l) {
@@ -944,9 +1004,7 @@ static void link_close(struct link *l, struct out *o, const char *why) {
     if (l->ctrl >= 0) close(l->ctrl);
     if (l->intr >= 0) close(l->intr);
     if (l->kind == KEYBOARD) {
-        const u8 empty[32] = {0};
-        keyboard_send(empty);
-        keyboard_virtual_close();
+        keyboard_reset();
     }
     link_reset(l);
     raw_send(&l->pad); /* a reading game lets go too */
@@ -986,31 +1044,59 @@ static void link_kind(struct link *l) {
     say("%s: %s", s, name[l->kind]);
 }
 
+/* An app that binds KEYBOARD_SOCK reads the keys; with none, they are the Q2's controls. The virtual
+ * keyboard (--uinput) comes between, and only when asked for: demo opens its input devices once, at
+ * its start, so keys sent there alone would do nothing in its menus.
+ * A key held while the reader changes belongs to neither until it is let go: the Enter that opens an
+ * app isn't typed in it, nor the Escape that closes one Return in the menu under it. */
 static void keyboard_output(struct out *o, const u8 keys[32], unsigned media, long now) {
     struct want w;
+    u8 now_keys[32], shown[32], send[32];
     if (dry) return;
     out_open(o);
-    if (keyboard_virtual_open() && keyboard_virtual_apply(keys)) {
+    if (!kbd.linked) kbd.linked = 1, say("first keyboard report");
+    memcpy(now_keys, keys, 32); /* keys may be kbd.keys (keyboard_tick) */
+    for (int i = 0; i < 32; ++i) {
+        kbd.mask[i] &= now_keys[i];
+        shown[i] = now_keys[i] & ~kbd.mask[i];
+        /* sending is what finds an app: a new one must not see the keys held before it */
+        send[i] = shown[i] & ~(kbd.app ? 0 : kbd.keys[i]);
+    }
+    int app = keyboard_send(send);
+    if (app != kbd.app) {
+        for (int i = 0; i < 32; ++i) {
+            kbd.mask[i] |= kbd.keys[i] & now_keys[i];
+            shown[i] = now_keys[i] & ~kbd.mask[i];
+        }
+        kbd.app = app;
+        say(app ? "an app reads the keyboard" : "no app reads the keyboard: driving the Q2's controls");
+    }
+    memcpy(kbd.keys, now_keys, 32);
+    if (app || (keyboard_virtual_open() && keyboard_virtual_apply(shown))) {
         if (!o->raw) out_release(o), o->raw = 1;
+        if (app) kbd.sent_at = now;
+        if (app && (!kbd.seen_at || now - kbd.seen_at >= SEEN_MS)) file_put(SEEN, "1"), kbd.seen_at = now;
         keys_apply(o, media);
         wheel_want(o, 0, now);
         return;
     }
-    if (keyboard_send(keys)) {
-        static long seen_at;
-        if (!o->raw) out_release(o), o->raw = 1;
-        if (!seen_at || now - seen_at >= SEEN_MS) {
-            file_put(SEEN, "1");
-            seen_at = now;
-        }
-        keys_apply(o, media);
-        wheel_want(o, 0, now);
-    } else {
-        if (o->raw) out_release(o), o->raw = 0;
-        keyboard_map(keys, media, &w);
-        keys_apply(o, w.keys);
-        wheel_want(o, w.wheel, now);
+    if (o->raw) out_release(o), o->raw = 0;
+    keyboard_map(shown, media, &w);
+    keys_apply(o, w.keys);
+    wheel_want(o, w.wheel, now);
+}
+
+/* A keyboard reports changes alone, and an app lets go of keys it hears nothing of (q2_keyboard.h:
+ * 1.5 s), so a held key's snapshot is sent again. The ms until the next, or -1 with none due. */
+static int keyboard_tick(struct out *o, long now) {
+    static const u8 none[32];
+    if (!kbd.app || !memcmp(kbd.keys, none, 32)) return -1;
+    if (now - kbd.sent_at >= HELD_MS) {
+        unsigned media = o->keys;
+        keyboard_output(o, kbd.keys, media, now);
+        if (!kbd.app) return -1;
     }
+    return (int)(kbd.sent_at + HELD_MS - now);
 }
 
 static void report(struct link *l, struct out *o, const u8 *buf, int n, long now) {
@@ -1166,8 +1252,10 @@ int main(int argc, char **argv) {
                     close(c);
             }
         }
+        int held = keyboard_tick(&o, now);
         if (usb_background) usb_auto_poll(&o, now, l.ctrl >= 0 || l.intr >= 0);
         int wait = wheel_run(&o, now);
+        if (held >= 0 && (wait < 0 || held < wait)) wait = held;
         if (usb_background && (wait < 0 || wait > 100)) wait = 100;
         if (lc < 0 || li < 0 || hci < 0) {
             long t = retry_at - now;
@@ -1228,6 +1316,10 @@ int main(int argc, char **argv) {
                 close(hci), hci = -1, retry_at = now + RETRY_MS;
                 continue;
             }
+            char code[17];
+            int pairing = pair_code(buf, n, code);
+            if (pairing) passkey_put(pairing == 1 ? code : 0);
+            if (pairing == 1) say("pairing code to type: %s", code);
             /* 04 03 0b status handle(2) bdaddr(6) link_type enc: a new ACL link */
             if (n >= 14 && buf[0] == 4 && buf[1] == 0x03) {
                 mac_text(buf + 6, s);
@@ -1262,6 +1354,7 @@ int main(int argc, char **argv) {
     }
     usb_auto_stop(&o);
     link_close(&l, &o, "stopped");
+    passkey_put(0);
     ertm_restore();
     say("stopped");
     return 0;

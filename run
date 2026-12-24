@@ -6,6 +6,8 @@
 # take it. After a failed run the loop starts the app again at once with -c, so it lets go of any
 # key the failed run left down; after a second failure in a row it waits 5 s, then 10, 20, 40 and
 # 60, and 60 from then on. A TERM in that wait still puts disable_ertm back as the app found it.
+# With a file named debug in the app folder, what the app says is kept in /tmp and copied to
+# devices.log beside it when Bluetooth turns off.
 pid=/tmp/q2-devices
 ertm=/sys/module/bluetooth/parameters/disable_ertm
 if [ "$1" != --loop ]; then
@@ -16,24 +18,32 @@ if [ "$1" != --loop ]; then
     cp "$dir/q2-devices" /tmp/q2-devices.bin && chmod 755 /tmp/q2-devices.bin || exit 1
     cp "$0" /tmp/q2-devices.run || exit 1
     cd /tmp
-    exec /bin/sh /tmp/q2-devices.run --loop
+    log=/dev/null
+    [ -f "$dir/debug" ] && log=/tmp/q2-devices.log
+    rm -f /tmp/q2-devices.log
+    exec /bin/sh /tmp/q2-devices.run --loop "$dir" $log
 fi
+dir=$2
+log=${3:-/dev/null}
 (
+    keep_log() { # the log reaches the card only here, so it is never held open there
+        [ "$log" != /dev/null ] && [ -d "$dir" ] && cp "$log" "$dir/devices.log"
+        rm -f /tmp/q2-devices.log
+    }
     child=
     end() {
         [ -n "$child" ] && kill -TERM $child 2>/dev/null && wait $child
         [ "$(cat /tmp/q2-devices.ertm 2>/dev/null)" = N ] && echo 0 > $ertm
-        rm -f $pid /tmp/q2-devices.bin /tmp/q2-devices.run /tmp/q2-devices.ertm
+        keep_log
+        rm -f $pid /tmp/q2-devices.bin /tmp/q2-devices.run /tmp/q2-devices.ertm /tmp/q2-devices.passkey
         exit 0
     }
     trap end TERM INT
     delay=5
     clear=
-    keyboard="--uinput --usb-background"
-    [ -f /mnt/mmc/.devices/legacy-input ] && keyboard=
     failed=
     while :; do
-        /tmp/q2-devices.bin $clear $keyboard &
+        /tmp/q2-devices.bin $clear 2>>"$log" &
         child=$!
         wait $child
         code=$?
@@ -50,6 +60,7 @@ fi
         fi
         failed=1
     done
+    keep_log
     rm -f $pid /tmp/q2-devices.bin /tmp/q2-devices.run
 ) </dev/null >/dev/null 2>&1 &
 rm -f $pid

@@ -9,8 +9,9 @@ A card app for the Shanling Q2, with no row of its own. It needs Q2 Pod 1.9.6 or
 - **Xbox One S and Xbox Wireless controllers** over Bluetooth Classic.
 - **Media remotes** that send Play/Pause, Next and Previous: Bluetooth Classic remotes, ring and steering-wheel buttons, and keyboards' media keys.
 - **Other gamepads and joysticks** over Bluetooth Classic, read by the layout they describe.
+- **Keyboards** over Bluetooth Classic, experimentally ([below](#keyboards-experimental)).
 
-Generic Bluetooth Classic typing keyboards are supported experimentally. Controllers that describe no gamepad or joystick aren't read. Bluetooth LE devices can't work: the Q2's kernel has no uhid, the way in for them, so a controller that connects over LE only isn't read either.
+Controllers that describe no gamepad or joystick aren't read. Bluetooth LE devices don't work: the Q2's kernel has no uhid, the usual way in for them, so a controller that connects over LE only isn't read either.
 
 ## Pairing
 
@@ -39,75 +40,36 @@ Another gamepad works as an Xbox controller, its buttons 1 to 10 as A, B, X, Y, 
 
 A button held is the Q2's button held, so a long press does what it does on the Q2. A remote's volume keys do nothing: the Q2 changes the volume with its wheel, and has no volume key a program can press.
 
-## Keyboard controls (experimental)
+## Keyboards (experimental)
 
-Up/Down and Page Up/Page Down turn the wheel; Enter is Centre, Escape is Return,
-Left/Right are Previous/Next, and Space is Play/Pause. Other typing keys are
-available to apps via the keyboard socket, not the stock firmware text fields.
+A Bluetooth Classic keyboard works the Q2's menus:
 
-An app can bind a Unix datagram socket at `/tmp/q2-devices.keyboard`. Each
-valid report sends a line `k HEX\n`, where HEX is 64 hexadecimal digits
-representing 32 bytes of HID Keyboard Usage Page 7 state. Usage U is held if
-byte U/8 has bit U%8 set. This includes modifiers E0–E7. Compare snapshots to
-detect presses and releases; implement layout, text conversion and repeat in
-the receiving app. On disconnect, an all-zero snapshot is sent. While a
-receiver is bound, navigation is suppressed but media keys retain their system
-behavior. A full queue may drop snapshots; the next report resynchronizes.
-The app must remove its socket when exiting.
+| Key | Does |
+| --- | --- |
+| Up/Down, Page Up/Page Down | Turns the wheel; held, it keeps turning |
+| Enter | Centre |
+| Escape, Backspace | Return |
+| Left/Right | Previous / Next |
+| Space | Play/Pause |
+| Media keys | Play/Pause, Next, Previous |
 
-The existing one-device limit still applies. BLE keyboards are not supported
-by this implementation. Pairing and input require real Q2 validation.
+Letters are typed only in an app that reads the keyboard ([below](#for-app-authors-typing)). They don't reach Q2 Pod's own text boxes (Search, a Wi-Fi password): those take their on-screen keyboard alone.
 
-## Experimental native Linux keyboard
+**Pairing.** A keyboard that asks for no code pairs as any device does. One that wants a code typed on it can't be paired easily yet: the Q2's pairing dialog has no way to show that code. Devices reads it and keeps it in `/tmp/q2-devices.passkey` until pairing ends, for a firmware screen to show; type it on the keyboard and press Enter.
 
-The optional virtual keyboard backend creates a standard Linux input device
-through /dev/uinput (or /dev/input/uinput or /dev/misc/uinput). No Q2 firmware
-changes are needed to create the device if the running kernel exposes uinput.
-Whether demo's native text fields consume its events is not yet verified.
+**Bluetooth LE only keyboards aren't read** by the card app, and many recent ones are LE only. Look for Bluetooth Classic, or BR/EDR, in the keyboard's details.
 
-The background service enables virtual keyboard and USB scanning by default.
-Create `.devices/legacy-input` and restart Bluetooth to opt out.
-For a controlled manual test with the normal Devices service stopped, run
-`q2-devices --uinput`. The experimental BLE binary accepts
-`q2-devices-gatt --uinput --ble auto`.
+### If a keyboard doesn't work
 
-Ordinary typing keys and modifiers are emitted as Linux EV_KEY events; the
-kernel handles repeat. Media controls retain the existing Q2 path.
-If uinput cannot be opened or configured, the previous socket/navigation
-behavior remains available. Create the legacy-input marker and restart Bluetooth to disable the experiment. Creating the device does not prove the firmware
-will discover it dynamically or interpret its key codes as characters.
+Put an empty file named `debug` in the app folder (`.q2/apps/devices`, or `.devices`), turn Bluetooth off and on, try the keyboard, then turn Bluetooth off. `devices.log` is then beside it: it says what connected, how it was read and any pairing code. It never holds what you type. Remove `debug` when done.
 
-## Experimental Bluetooth LE keyboards
+### Other backends
 
-The optional GATT driver uses BlueZ D-Bus and GIO to receive HID reports
-without UHID. It is not included in the default card package yet.
+Built and off by default; none has been seen working on a Q2:
 
-Build with the Q2 target sysroot (including target GIO headers, libraries and
-pkg-config metadata):
-
-```sh
-make gatt-check
-make gatt
-```
-
-For a controlled hardware test, stop the normal Devices service first and
-keep Bluetooth enabled. Pair and connect the keyboard through the system
-settings, then run the experimental binary on Q2:
-
-```sh
-./q2-devices-gatt --ble auto
-```
-
-Auto mode discovers already paired, connected HID peers and subscribes again
-after BlueZ reconnects them. It does not initiate pairing or force connections.
-A specific BlueZ device object path may be supplied instead of auto.
-Use -n for a no-input-injection diagnostic run. Do not run the Classic and
-experimental BLE modes simultaneously: they currently share the Q2 input
-outputs. Stop the experimental process before restarting the normal service.
-
-Only HID Report mode is implemented; boot-only devices, automatic pairing,
-simultaneous peripherals and actual target runtime compatibility are unverified.
-The host CI build does not establish availability of GIO on the Q2.
+- `--uinput` makes a virtual Linux keyboard, used only while no app reads the keyboard. Q2 Pod opens its input devices once, as it starts, so it isn't expected to see this one, and the keys above stop working its menus.
+- `--usb auto` and `--usb-background` read a USB keyboard through hidraw. Q2 Pod's hardware notes say the kernel has no `hid-generic`, so a USB keyboard gets no hidraw node.
+- `make gatt` builds `q2-devices-gatt`, which reads LE keyboards through BlueZ's D-Bus API (`--ble auto`, with the normal service stopped). It needs GIO's headers and libraries in the sysroot.
 
 ## A gamepad's buttons
 
@@ -147,6 +109,16 @@ A game's own input never reaches Q2 Pod, so while a game reads the controller, D
 
 Put `needs=devices` in the game's `q2app`: the App Store then installs Devices with the game. Devices runs while Bluetooth is on, whether a game is running or not.
 
+## For app authors: typing
+
+An app reads the whole keyboard by binding a datagram socket at `/tmp/q2-devices.keyboard`. `include/q2_keyboard.h` decodes it (US layout, Shift, Caps Lock, key repeat): give each datagram to `q2_keyboard_feed_at`, and call `q2_keyboard_tick` several times a second.
+
+- Each report is one line, `k HEX`: 64 hex digits, the 32 bytes of HID Keyboard page (7) keys held. Usage U is held if bit U%8 of byte U/8 is set, modifiers (E0 to E7) included. It is the whole state, so a lost line is made good by the next.
+- While a key is held the line comes again every 0.5 s. A disconnect sends all zeros.
+- While the socket is bound the keyboard presses none of the Q2's controls but its media keys. Give the app its own key to leave by.
+- A key held as the app opens or closes counts for neither side until it is let go.
+- Close and unlink the socket on exit. Devices touches `/tmp/q2-addon.seen` as it does for a controller.
+
 ## Building
 
 `make` builds `dist/devices.zip` with clang and ld.lld for the Q2 (mipsel, glibc 2.28), against the Q2 sysroot in `~/.cache/q2/sysroot` (`make SYSROOT=…`).
@@ -168,20 +140,3 @@ The Xbox decoder, the button mapping, the wheel finger and the game feed are Car
 ## Licence
 
 GPL-3.0-only. `src/crt-q2.c` is GPL-2.0-or-later, from q2-groovebox.
-
-## USB keyboards (experimental)
-
-The normal service scans USB hidraw interfaces while Bluetooth is enabled.
-A connected Bluetooth input device takes priority; USB resumes when it disconnects.
-For USB-only testing with the normal service stopped, run:
-
-```sh
-q2-devices --usb auto --uinput
-````
-
-Requires USB host mode, a USB HID keyboard interface exposed as /dev/hidrawN,
-and uinput for virtual Linux keyboard output. USB receivers with a keyboard HID
-interface may work. The service does not switch USB roles or detach kernel drivers.
-Native text entry, target build and actual USB host support require physical testing.
-The default service still stops when Bluetooth is disabled. BLE requires the
-optional GIO build and standalone mode; it is not enabled in the standard package.
