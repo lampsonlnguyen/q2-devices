@@ -1,11 +1,11 @@
 /* USB keyboards and 2.4 GHz receivers, included by devices.c.
  *
  * The Q2's port takes a USB device through an OTG adapter, but its kernel has no hid-generic, so a
- * keyboard gets neither an input device nor a hidraw one. This reads it through usbfs, as a driver of
- * its own: it claims the keyboard's HID interfaces, reads their report descriptors and keeps a request
- * waiting on each interrupt endpoint. The kernel's uevents say when to look, so nothing is polled.
- * A device with sound is passed over unless it has a boot keyboard: a USB DAC's own buttons stay its.
- * One USB keyboard at a time, while Bluetooth is on, as the app runs only then. */
+ * keyboard gets neither an input device nor a hidraw one. This reads it through usbfs, as a driver
+ * of its own: it claims the keyboard's HID interfaces, reads their report descriptors and keeps a
+ * request waiting on each interrupt endpoint. The kernel's uevents say when to look, so nothing is
+ * polled. A device with sound is passed over unless it has a boot keyboard: a USB DAC's own buttons
+ * stay its. One USB keyboard at a time, while Bluetooth is on, as the app runs only then. */
 #include <linux/netlink.h>
 #include <linux/usbdevice_fs.h>
 #include <sys/ioctl.h>
@@ -34,14 +34,14 @@ struct usb_if { /* a HID interface, from the device's descriptors */
 };
 static struct {
     int fd, uevent, parts;
-    long at;           /* when to look, 0 never */
-    char skip[8][28];  /* devices looked at and left: "bus/device" */
+    long at;          /* when to look, 0 never */
+    char skip[8][28]; /* devices looked at and left: "bus/device" */
     unsigned nskip;
     struct usb_part part[KB_PARTS];
 } usb = { .fd = -1, .uevent = -1 };
 
-/* The HID interfaces of configuration cfg in the descriptors d (n bytes, as sysfs has them): how many,
- * and whether it has sound. */
+/* The HID interfaces of configuration cfg in the descriptors d (n bytes, as sysfs has them): how
+ * many, and whether it has sound. */
 static int usb_parse(const u8 *d, int n, int cfg, struct usb_if *f, int max, int *audio) {
     int k = 0, in = 0, hid = 0;
     *audio = 0;
@@ -78,7 +78,8 @@ static int usb_node(const char *dir, int bus, int dev) {
     unsigned ma, mi;
     snprintf(path, sizeof path, USB_DEV "/%03d/%03d", bus, dev);
     int fd = open(path, O_RDWR | O_CLOEXEC);
-    if (fd >= 0 || errno != ENOENT || usb_attr(dir, "dev", s, sizeof s) < 0 || sscanf(s, "%u:%u", &ma, &mi) != 2)
+    if (fd >= 0 || errno != ENOENT || usb_attr(dir, "dev", s, sizeof s) < 0 ||
+        sscanf(s, "%u:%u", &ma, &mi) != 2)
         return fd;
     static const char made[] = "/dev/q2-devices.usb";
     unlink(made);
@@ -89,7 +90,8 @@ static int usb_node(const char *dir, int bus, int dev) {
 }
 
 static int usb_control(int fd, int type, int req, int value, int iface, void *data, int len) {
-    struct usbdevfs_ctrltransfer c = { (u8)type, (u8)req, (u16)value, (u16)iface, (u16)len, 1000, data };
+    struct usbdevfs_ctrltransfer c = { (u8)type, (u8)req, (u16)value, (u16)iface,
+                                       (u16)len, 1000,    data };
     return usb_ioctl(fd, USBDEVFS_CONTROL, &c);
 }
 
@@ -130,7 +132,7 @@ static int usb_attach(const char *dir, int bus, int dev) {
     char s[32];
     struct usb_if f[8];
     int audio, boot = 0, keyboard = 0, failed = 0;
-    int cfg = usb_attr(dir, "bConfigurationValue", s, sizeof s) > 0 ? atoi_q2(s) : 0;
+    int cfg = usb_attr(dir, "bConfigurationValue", s, sizeof s) > 0 ? atoi(s) : 0;
     int len = usb_attr(dir, "descriptors", (char *)d, sizeof d);
     int n = usb_parse(d, len < 0 ? 0 : len, cfg, f, 8, &audio);
     for (int i = 0; i < n; ++i) boot |= f[i].boot;
@@ -140,13 +142,15 @@ static int usb_attach(const char *dir, int bus, int dev) {
     usb.fd = fd, usb.parts = 0;
     for (int i = 0; i < n && usb.parts < KB_PARTS; ++i) {
         struct usb_part *p = &usb.part[usb.parts];
-        struct usbdevfs_disconnect_claim c = { (unsigned)f[i].num, USBDEVFS_DISCONNECT_CLAIM_IF_DRIVER, "usbhid" };
+        struct usbdevfs_disconnect_claim c = { (unsigned)f[i].num,
+                                               USBDEVFS_DISCONNECT_CLAIM_IF_DRIVER, "usbhid" };
         if (!f[i].ep || !f[i].desc) continue;
         if (usb_ioctl(fd, USBDEVFS_DISCONNECT_CLAIM, &c)) {
             failed = 1, say("USB interface %d: errno %d", f[i].num, errno);
             continue;
         }
-        int got = usb_control(fd, 0x81, 6, 0x2200, f[i].num, d, f[i].desc < 4096 ? f[i].desc : 4096);
+        int got =
+            usb_control(fd, 0x81, 6, 0x2200, f[i].num, d, f[i].desc < 4096 ? f[i].desc : 4096);
         memset(p, 0, sizeof *p);
         link_reset(&p->link);
         hid_parse(d, got < 0 ? 0 : got, &p->link.hid);
@@ -163,7 +167,8 @@ static int usb_attach(const char *dir, int bus, int dev) {
     for (int i = 0; keyboard && i < usb.parts; ++i) {
         struct usb_part *p = &usb.part[i];
         if (p->link.hid.keyboard) /* its full reports, not the BIOS's, and only on a change */
-            usb_control(fd, 0x21, 0x0b, 1, p->iface, 0, 0), usb_control(fd, 0x21, 0x0a, 0, p->iface, 0, 0);
+            usb_control(fd, 0x21, 0x0b, 1, p->iface, 0, 0),
+                usb_control(fd, 0x21, 0x0a, 0, p->iface, 0, 0);
         if (!usb_submit(p)) failed = 1, keyboard = 0;
     }
     if (keyboard) return say("USB keyboard %d/%d: %d interfaces", bus, dev, usb.parts), 1;
@@ -184,12 +189,15 @@ static void usb_scan(long now) {
     for (size_t i = 0; i < g.gl_pathc && usb.fd < 0; ++i) {
         char *dir = g.gl_pathv[i], bus[8], dev[8], id[28];
         dir[strlen(dir) - sizeof "/descriptors" + 1] = 0;
-        if (usb_attr(dir, "busnum", bus, sizeof bus) < 1 || usb_attr(dir, "devnum", dev, sizeof dev) < 1) continue;
-        int b = atoi_q2(bus), v = atoi_q2(dev), known = 0;
+        if (usb_attr(dir, "busnum", bus, sizeof bus) < 1 ||
+            usb_attr(dir, "devnum", dev, sizeof dev) < 1)
+            continue;
+        int b = atoi(bus), v = atoi(dev), known = 0;
         snprintf(id, sizeof id, "%d/%d", b, v);
         for (int k = 0; k < 8; ++k) known |= !strcmp(usb.skip[k], id);
         if (known) continue;
-        /* a new device has a new number, so one left stays left; one that failed is asked once more */
+        /* a new device has a new number, so one left stays left; one that failed is asked once more
+         */
         int r = usb_attach(dir, b, v);
         if (r <= 0) {
             static char again[28];
@@ -215,7 +223,8 @@ static int usb_done(struct out *o, struct usb_part *p, long now) {
         if (st == -EPIPE) usb_ioctl(usb.fd, USBDEVFS_CLEAR_HALT, &ep);
     } else {
         p->errors = 0;
-        if (p->urb.actual_length > 0 && keyboard_read(&p->link, p->buf, p->urb.actual_length, keys, &media))
+        if (p->urb.actual_length > 0 &&
+            keyboard_read(&p->link, p->buf, p->urb.actual_length, keys, &media))
             keyboard_output(o, KB_USB + (int)(p - usb.part), keys, media, now);
     }
     return usb_submit(p);
@@ -226,14 +235,18 @@ static int usb_poll(struct out *o, long now) {
     if (!begun) {
         struct sockaddr_nl a = { .nl_family = AF_NETLINK, .nl_groups = 1 };
         begun = 1, usb.at = now;
-        usb.uevent = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_KOBJECT_UEVENT);
-        if (usb.uevent >= 0 && bind(usb.uevent, (void *)&a, sizeof a)) close(usb.uevent), usb.uevent = -1;
-        if (usb.uevent < 0) say("no uevents (errno %d): USB keyboards are looked for at the start alone", errno);
+        usb.uevent =
+            socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_KOBJECT_UEVENT);
+        if (usb.uevent >= 0 && bind(usb.uevent, (void *)&a, sizeof a))
+            close(usb.uevent), usb.uevent = -1;
+        if (usb.uevent < 0)
+            say("no uevents (errno %d): USB keyboards are looked for at the start alone", errno);
     }
     if (usb.uevent >= 0) {
         char m[4096];
         ssize_t n;
-        while ((n = recv(usb.uevent, m, sizeof m - 1, MSG_DONTWAIT)) > 0 || (n < 0 && errno == ENOBUFS)) {
+        while ((n = recv(usb.uevent, m, sizeof m - 1, MSG_DONTWAIT)) > 0 ||
+               (n < 0 && errno == ENOBUFS)) {
             m[n < 0 ? 0 : n] = 0; /* "add@/devices/…/usb1/1-1", then KEY=value strings */
             if (n < 0 || (!strncmp(m, "add@", 4) && strstr(m, "/usb")) ||
                 (!strncmp(m, "bind@", 5) && strstr(m, "/usb")))
@@ -244,10 +257,12 @@ static int usb_poll(struct out *o, long now) {
         struct usbdevfs_urb *u;
         for (int i = 0; i < 64 && usb.fd >= 0; ++i) {
             if (usb_ioctl(usb.fd, USBDEVFS_REAPURBNDELAY, &u)) {
-                if (errno != EAGAIN && errno != EINTR) usb_detach(o, "unplugged", now), usb.at = now + 300;
+                if (errno != EAGAIN && errno != EINTR)
+                    usb_detach(o, "unplugged", now), usb.at = now + 300;
                 break;
             }
-            if (!usb_done(o, u->usercontext, now)) usb_detach(o, "unplugged", now), usb.at = now + 300;
+            if (!usb_done(o, u->usercontext, now))
+                usb_detach(o, "unplugged", now), usb.at = now + 300;
         }
     }
     if (usb.fd < 0 && usb.at && now >= usb.at) usb_scan(now);

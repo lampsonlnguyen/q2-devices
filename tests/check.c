@@ -370,8 +370,11 @@ static void extra(void) {
 static char typed[256];
 static void on_key(void *ctx, unsigned u, int state, unsigned mods, int ascii) {
     size_t n = strlen(typed);
-    snprintf(typed + n, sizeof typed - n, "%c%x%c ", state == 2 ? 'r' : state ? '+' : '-', u,
-             ascii ? ascii : '.');
+    snprintf(typed + n, sizeof typed - n, "%c%x%c ",
+             state == 2 ? 'r'
+             : state    ? '+'
+                        : '-',
+             u, ascii ? ascii : '.');
 }
 static void feed(int fd, q2_keyboard *k, long now) {
     char m[128];
@@ -416,7 +419,8 @@ static void keyboards(void) {
     q2_keyboard_reset(&k);
     KEY(0xe1, 1), KEY(5, 1), PUT(), key_log(s), feed(app, &k, t);
     CHECK(!strcmp(s, "-116 "), "Centre let go: %s", s);
-    CHECK(!q2_key_down(k.keys, 0x28) && q2_key_down(k.keys, 5), "the opening Enter isn't the app's");
+    CHECK(!q2_key_down(k.keys, 0x28) && q2_key_down(k.keys, 5),
+          "the opening Enter isn't the app's");
     CHECK(!strstr(typed, "28"), "the opening Enter was sent: %s", typed);
     CHECK(strstr(typed, "+5B "), "shifted letter: %s", typed);
     KEY(0x28, 0), PUT(), KEY(0x28, 1), PUT(), feed(app, &k, t);
@@ -470,29 +474,133 @@ static void keyboards(void) {
     CHECK(access(PASSKEY_FILE, F_OK), "code file taken away");
 }
 
-/* ---- a USB keyboard: a device with a boot keyboard, a media interface with report IDs and a mouse,
- * behind a fake usbfs */
-static const u8 boot_desc[] = { 5, 1, 9, 6, 0xa1, 1, 5, 7, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0, 0x25, 1, 0x75, 1, 0x95, 8,
-                                0x81, 2, 0x75, 8, 0x95, 1, 0x81, 1, 0x19, 0, 0x2a, 0xff, 0, 0x26, 0xff, 0, 0x95, 6,
-                                0x81, 0, 0xc0 };
-static const u8 media_desc[] = { 5, 12, 9, 1, 0xa1, 1, 0x85, 3, 0x19, 0, 0x2a, 0x3c, 2, 0x15, 0, 0x26, 0x3c, 2,
-                                 0x75, 16, 0x95, 1, 0x81, 0, 0xc0 };
-static const u8 mouse_desc[] = { 5, 1, 9, 2, 0xa1, 1, 5, 9, 0x19, 1, 0x29, 3, 0x15, 0, 0x25, 1, 0x75, 1, 0x95, 8,
-                                 0x81, 2, 0xc0 };
-static u8 config[] = { 18, 1, 0, 2, 0, 0, 0, 8, 1, 2, 3, 4, 0, 1, 0, 0, 0, 1,
-                       9, 2, 84, 0, 3, 1, 0, 0xa0, 50,
-                       9, 4, 0, 0, 1, 3, 1, 1, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, sizeof boot_desc, 0, 7, 5, 0x81, 3, 8, 0, 10,
-                       9, 4, 1, 0, 1, 3, 0, 0, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, sizeof media_desc, 0, 7, 5, 0x82, 3, 8, 0, 10,
-                       9, 4, 2, 0, 1, 3, 1, 2, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, sizeof mouse_desc, 0, 7, 5, 0x83, 3, 8, 0, 10 };
+/* ---- a USB keyboard: a device with a boot keyboard, a media interface with report IDs and a
+ * mouse, behind a fake usbfs */
+static const u8 boot_desc[] = { 5,    1,    9,    6,    0xa1, 1,    5,    7,    0x19, 0xe0, 0x29,
+                                0xe7, 0x15, 0,    0x25, 1,    0x75, 1,    0x95, 8,    0x81, 2,
+                                0x75, 8,    0x95, 1,    0x81, 1,    0x19, 0,    0x2a, 0xff, 0,
+                                0x26, 0xff, 0,    0x95, 6,    0x81, 0,    0xc0 };
+static const u8 media_desc[] = { 5, 12,   9,    1, 0xa1, 1,  0x85, 3, 0x19, 0, 0x2a, 0x3c, 2, 0x15,
+                                 0, 0x26, 0x3c, 2, 0x75, 16, 0x95, 1, 0x81, 0, 0xc0 };
+static const u8 mouse_desc[] = { 5,    1, 9,    2, 0xa1, 1, 5,    9, 0x19, 1, 0x29, 3,
+                                 0x15, 0, 0x25, 1, 0x75, 1, 0x95, 8, 0x81, 2, 0xc0 };
+static u8 config[] = { 18,
+                       1,
+                       0,
+                       2,
+                       0,
+                       0,
+                       0,
+                       8,
+                       1,
+                       2,
+                       3,
+                       4,
+                       0,
+                       1,
+                       0,
+                       0,
+                       0,
+                       1,
+                       9,
+                       2,
+                       84,
+                       0,
+                       3,
+                       1,
+                       0,
+                       0xa0,
+                       50,
+                       9,
+                       4,
+                       0,
+                       0,
+                       1,
+                       3,
+                       1,
+                       1,
+                       0,
+                       9,
+                       0x21,
+                       0x11,
+                       1,
+                       0,
+                       1,
+                       0x22,
+                       sizeof boot_desc,
+                       0,
+                       7,
+                       5,
+                       0x81,
+                       3,
+                       8,
+                       0,
+                       10,
+                       9,
+                       4,
+                       1,
+                       0,
+                       1,
+                       3,
+                       0,
+                       0,
+                       0,
+                       9,
+                       0x21,
+                       0x11,
+                       1,
+                       0,
+                       1,
+                       0x22,
+                       sizeof media_desc,
+                       0,
+                       7,
+                       5,
+                       0x82,
+                       3,
+                       8,
+                       0,
+                       10,
+                       9,
+                       4,
+                       2,
+                       0,
+                       1,
+                       3,
+                       1,
+                       2,
+                       0,
+                       9,
+                       0x21,
+                       0x11,
+                       1,
+                       0,
+                       1,
+                       0x22,
+                       sizeof mouse_desc,
+                       0,
+                       7,
+                       5,
+                       0x83,
+                       3,
+                       8,
+                       0,
+                       10 };
 static struct usbdevfs_urb *waiting[4], *ready[4];
 static int nready, usb_gone, claimed, protocol;
 static int fake_usb(int fd, unsigned long req, void *arg) {
     if (usb_gone && req != USBDEVFS_DISCARDURB) return errno = ENODEV, -1;
-    if (req == USBDEVFS_DISCONNECT_CLAIM) claimed |= 1 << ((struct usbdevfs_disconnect_claim *)arg)->interface;
+    if (req == USBDEVFS_DISCONNECT_CLAIM)
+        claimed |= 1 << ((struct usbdevfs_disconnect_claim *)arg)->interface;
     if (req == USBDEVFS_RELEASEINTERFACE) claimed &= ~(1 << *(int *)arg);
     if (req == USBDEVFS_CONTROL) {
         struct usbdevfs_ctrltransfer *c = arg;
-        static const struct { const u8 *d; int n; } r[] = { { boot_desc, sizeof boot_desc }, { media_desc, sizeof media_desc }, { mouse_desc, sizeof mouse_desc } };
+        static const struct {
+            const u8 *d;
+            int n;
+        } r[] = { { boot_desc, sizeof boot_desc },
+                  { media_desc, sizeof media_desc },
+                  { mouse_desc, sizeof mouse_desc } };
         if (c->bRequest == 0x0b) protocol = c->wValue;
         if (c->bRequest != 6) return 0;
         CHECK(claimed & 1 << c->wIndex, "asked before claimed");
@@ -527,22 +635,27 @@ static void usb_keyboards(void) {
     CHECK(!pipe(key_pipe) && !pipe(wheel_pipe), "pipes");
     fcntl(key_pipe[0], F_SETFL, O_NONBLOCK), fcntl(wheel_pipe[0], F_SETFL, O_NONBLOCK);
     o.keyfd = key_pipe[1], o.wheelfd = wheel_pipe[1];
-    mkdir(USB_SYS, 0755), mkdir(USB_SYS "/1-1", 0755), mkdir(USB_DEV, 0755), mkdir(USB_DEV "/001", 0755);
+    mkdir(USB_SYS, 0755), mkdir(USB_SYS "/1-1", 0755), mkdir(USB_DEV, 0755),
+        mkdir(USB_DEV "/001", 0755);
     usb_file(USB_SYS "/1-1/descriptors", config, sizeof config);
     usb_file(USB_SYS "/1-1/busnum", "1\n", 2), usb_file(USB_SYS "/1-1/devnum", "5\n", 2);
     usb_file(USB_SYS "/1-1/bConfigurationValue", "1\n", 2);
     usb_file(USB_DEV "/001/005", "", 0);
     struct usb_if f[8];
     int audio;
-    CHECK(usb_parse(config, sizeof config, 1, f, 8, &audio) == 3 && f[0].boot && !f[1].boot && f[1].ep == 0x82 &&
-              f[2].desc == sizeof mouse_desc && !audio, "interfaces");
+    CHECK(usb_parse(config, sizeof config, 1, f, 8, &audio) == 3 && f[0].boot && !f[1].boot &&
+              f[1].ep == 0x82 && f[2].desc == sizeof mouse_desc && !audio,
+          "interfaces");
     CHECK(!usb_parse(config, sizeof config, 2, f, 8, &audio), "another configuration's");
-    for (int n = 0; n < (int)sizeof config; ++n) usb_parse(config, n, 1, f, 8, &audio); /* cut anywhere */
+    for (int n = 0; n < (int)sizeof config; ++n)
+        usb_parse(config, n, 1, f, 8, &audio); /* cut anywhere */
 
     long t = 1000;
     usb_poll(&o, t);
-    CHECK(usb.fd >= 0 && usb.parts == 2 && claimed == 3 && protocol == 1, "attached: %d parts, claimed %x", usb.parts, claimed);
-    CHECK(usb.part[0].len == 8 && usb.part[1].len == 3, "lengths %d %d", usb.part[0].len, usb.part[1].len);
+    CHECK(usb.fd >= 0 && usb.parts == 2 && claimed == 3 && protocol == 1,
+          "attached: %d parts, claimed %x", usb.parts, claimed);
+    CHECK(usb.part[0].len == 8 && usb.part[1].len == 3, "lengths %d %d", usb.part[0].len,
+          usb.part[1].len);
     usb_send(1, 0, "\0\0\x28\0\0\0\0\0", 8), usb_poll(&o, t), key_log(s);
     CHECK(!strcmp(s, "+116 "), "Enter: %s", s);
     usb_send(2, 0, "\3\xcd\0", 3), usb_poll(&o, t), key_log(s);
@@ -571,13 +684,16 @@ static void descriptors(void) {
     u8 keys[32];
     unsigned media;
     /* a page and size pushed, changed and popped; then 10 listed media usages, one bit each */
-    const u8 d[] = { 5, 1, 9, 6, 0xa1, 1, 5, 7, 0x15, 0, 0x25, 1, 0x75, 1, 0xa4, 5, 1, 0x75, 8, 0x95, 1, 0x81, 1, 0xb4,
-                     0x19, 4, 0x29, 11, 0x95, 8, 0x81, 2, 5, 12, 9, 0xe2, 9, 0xe9, 9, 0xea, 9, 0xb7, 9, 0xb8, 9, 0xb9,
-                     9, 0xbc, 9, 0xbd, 9, 0xcd, 9, 0xb5, 0x95, 10, 0x81, 2, 0xc0 };
+    const u8 d[] = { 5,    1,    9,    6,    0xa1, 1,    5,    7,    0x15, 0,    0x25, 1,
+                     0x75, 1,    0xa4, 5,    1,    0x75, 8,    0x95, 1,    0x81, 1,    0xb4,
+                     0x19, 4,    0x29, 11,   0x95, 8,    0x81, 2,    5,    12,   9,    0xe2,
+                     9,    0xe9, 9,    0xea, 9,    0xb7, 9,    0xb8, 9,    0xb9, 9,    0xbc,
+                     9,    0xbd, 9,    0xcd, 9,    0xb5, 0x95, 10,   0x81, 2,    0xc0 };
     link_reset(&l), hid_parse(d, sizeof d, &l.hid);
     CHECK(l.hid.insize == 4, "length %d", l.hid.insize);
-    CHECK(keyboard_read(&l, (const u8 *)"\xff\1\0\1", 4, keys, &media) && keys[0] == 0x10 && !keys[1] &&
-              media == K_PLAY, "after Pop: %x, media %x", keys[0], media);
+    CHECK(keyboard_read(&l, (const u8 *)"\xff\1\0\1", 4, keys, &media) && keys[0] == 0x10 &&
+              !keys[1] && media == K_PLAY,
+          "after Pop: %x, media %x", keys[0], media);
     const u8 pad[] = { 5, 1, 9, 7, 0xa1, 1, 0xc0 };
     hid_parse(pad, sizeof pad, &l.hid);
     CHECK(l.hid.keyboard, "a keypad");
@@ -768,76 +884,56 @@ int main(void) {
     gamepads();
     {
         /* Standard six-key keyboard with report ID and a separate media report. */
-        const u8 desc[] = {
-            0x05,1,0x09,6,0xa1,1,0x85,1,
-            0x05,7,0x19,0xe0,0x29,0xe7,0x15,0,0x25,1,0x75,1,0x95,8,0x81,2,
-            0x75,8,0x95,1,0x81,1,
-            0x19,0,0x29,0x65,0x15,0,0x25,0x65,0x75,8,0x95,6,0x81,0,0xc0,
-            0x05,0x0c,0x09,1,0xa1,1,0x85,2,
-            0x09,0xcd,0x15,0,0x25,1,0x75,1,0x95,1,0x81,2,0xc0
-        };
-        struct link kl = {0};
+        const u8 desc[] = { 0x05, 1,    0x09, 6,    0xa1, 1,    0x85, 1,    0x05, 7,    0x19,
+                            0xe0, 0x29, 0xe7, 0x15, 0,    0x25, 1,    0x75, 1,    0x95, 8,
+                            0x81, 2,    0x75, 8,    0x95, 1,    0x81, 1,    0x19, 0,    0x29,
+                            0x65, 0x15, 0,    0x25, 0x65, 0x75, 8,    0x95, 6,    0x81, 0,
+                            0xc0, 0x05, 0x0c, 0x09, 1,    0xa1, 1,    0x85, 2,    0x09, 0xcd,
+                            0x15, 0,    0x25, 1,    0x75, 1,    0x95, 1,    0x81, 2,    0xc0 };
+        struct link kl = { 0 };
         struct want kw;
         u8 keys[32];
         unsigned media;
         hid_parse(desc, sizeof desc, &kl.hid);
         CHECK(kl.hid.keyboard && !kl.hid.gamepad, "keyboard collection");
-        const u8 press[] = {1,2,0,4,0x52,0x28,0,0,0};
+        const u8 press[] = { 1, 2, 0, 4, 0x52, 0x28, 0, 0, 0 };
         CHECK(keyboard_read(&kl, press, sizeof press, keys, &media), "keyboard report");
-        CHECK(keyboard_down(keys,4) && keyboard_down(keys,0xe1), "A and left shift");
-        keyboard_map(keys,media,&kw);
+        CHECK(keyboard_down(keys, 4) && keyboard_down(keys, 0xe1), "A and left shift");
+        keyboard_map(keys, media, &kw);
         CHECK(kw.wheel == -1 && kw.keys == K_CENTRE, "keyboard navigation");
-        const u8 mpress[] = {2,1};
-        CHECK(keyboard_read(&kl,mpress,sizeof mpress,keys,&media) &&
-              media == K_PLAY && keyboard_down(keys,4), "independent report IDs");
-        const u8 rollover[] = {1,0,0,1,1,1,1,1,1};
-        CHECK(!keyboard_read(&kl,rollover,sizeof rollover,keys,&media), "reject rollover");
-        CHECK(!keyboard_read(&kl,press,2,keys,&media), "reject short report");
-        const u8 invalid[] = {1,0,0,0x70,0,0,0,0,0};
-        CHECK(keyboard_read(&kl,invalid,sizeof invalid,keys,&media) &&
-              !keyboard_down(keys,0x70), "ignore usage outside descriptor range");
-        const u8 release[] = {1,0,0,0,0,0,0,0,0};
-        CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) &&
-              !keyboard_down(keys,4) && media == K_PLAY, "release keyboard only");
+        const u8 mpress[] = { 2, 1 };
+        CHECK(keyboard_read(&kl, mpress, sizeof mpress, keys, &media) && media == K_PLAY &&
+                  keyboard_down(keys, 4),
+              "independent report IDs");
+        const u8 rollover[] = { 1, 0, 0, 1, 1, 1, 1, 1, 1 };
+        CHECK(!keyboard_read(&kl, rollover, sizeof rollover, keys, &media), "reject rollover");
+        CHECK(!keyboard_read(&kl, press, 2, keys, &media), "reject short report");
+        const u8 invalid[] = { 1, 0, 0, 0x70, 0, 0, 0, 0, 0 };
+        CHECK(keyboard_read(&kl, invalid, sizeof invalid, keys, &media) &&
+                  !keyboard_down(keys, 0x70),
+              "ignore usage outside descriptor range");
+        const u8 release[] = { 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+        CHECK(keyboard_read(&kl, release, sizeof release, keys, &media) &&
+                  !keyboard_down(keys, 4) && media == K_PLAY,
+              "release keyboard only");
         link_reset(&kl);
-        CHECK(keyboard_gatt_read(&kl,1,1,press+1,sizeof press-1,keys,&media) &&
-              keyboard_down(keys,4) && keyboard_down(keys,0xe1), "BLE input report");
-        CHECK(keyboard_gatt_read(&kl,2,1,mpress+1,sizeof mpress-1,keys,&media) &&
-              media == K_PLAY && keyboard_down(keys,4), "BLE separate media report");
-        CHECK(!keyboard_gatt_read(&kl,1,2,press+1,sizeof press-1,keys,&media) &&
-              !keyboard_gatt_read(&kl,0,1,press+1,sizeof press-1,keys,&media) &&
-              !keyboard_gatt_read(&kl,256,1,press+1,sizeof press-1,keys,&media) &&
-              !keyboard_gatt_read(&kl,1,1,press+1,1,keys,&media), "reject invalid BLE notifications");
-        CHECK(keyboard_gatt_read(&kl,1,1,release+1,sizeof release-1,keys,&media) &&
-              !keyboard_down(keys,4) && media == K_PLAY, "BLE release preserves media");
+        CHECK(keyboard_gatt_read(&kl, 1, 1, press + 1, sizeof press - 1, keys, &media) &&
+                  keyboard_down(keys, 4) && keyboard_down(keys, 0xe1),
+              "BLE input report");
+        CHECK(keyboard_gatt_read(&kl, 2, 1, mpress + 1, sizeof mpress - 1, keys, &media) &&
+                  media == K_PLAY && keyboard_down(keys, 4),
+              "BLE separate media report");
+        CHECK(!keyboard_gatt_read(&kl, 1, 2, press + 1, sizeof press - 1, keys, &media) &&
+                  !keyboard_gatt_read(&kl, 0, 1, press + 1, sizeof press - 1, keys, &media) &&
+                  !keyboard_gatt_read(&kl, 256, 1, press + 1, sizeof press - 1, keys, &media) &&
+                  !keyboard_gatt_read(&kl, 1, 1, press + 1, 1, keys, &media),
+              "reject invalid BLE notifications");
+        CHECK(keyboard_gatt_read(&kl, 1, 1, release + 1, sizeof release - 1, keys, &media) &&
+                  !keyboard_down(keys, 4) && media == K_PLAY,
+              "BLE release preserves media");
         link_reset(&kl);
-        CHECK(keyboard_read(&kl,release,sizeof release,keys,&media) && !media,
+        CHECK(keyboard_read(&kl, release, sizeof release, keys, &media) && !media,
               "disconnect clears keyboard and media");
-    }
-    {
-        int p[2];
-        CHECK(keyboard_linux_code(4)==30 && keyboard_linux_code(29)==44 &&
-              keyboard_linux_code(40)==28 && keyboard_linux_code(225)==42 &&
-              keyboard_linux_code(256)==0,"Linux key mapping");
-        if(pipe(p)==0) {
-            keyboard_virtual_fd=p[1];
-            u8 k[32]={0};
-            struct q2_ui_event e[4];
-            k[0]=1u<<4;k[28]=2;
-            CHECK(keyboard_virtual_apply(k),"virtual keyboard press");
-            ssize_t n=read(p[0],e,sizeof e);
-            CHECK(n==3*sizeof e[0] && e[0].code==42 && e[0].value==1 &&
-                  e[1].code==30 && e[1].value==1 && e[2].type==EV_SYN,
-                  "shift before letter");
-            CHECK(keyboard_virtual_apply(k),"unchanged snapshot");
-            memset(k,0,sizeof k);
-            CHECK(keyboard_virtual_apply(k),"virtual keyboard release");
-            n=read(p[0],e,sizeof e);
-            CHECK(n==3*sizeof e[0] && e[0].code==30 && e[0].value==0 &&
-                  e[1].code==42 && e[1].value==0 && e[2].type==EV_SYN,
-                  "letter released before shift");
-            keyboard_virtual_close();close(p[0]);
-        } else CHECK(0,"virtual keyboard pipe");
     }
     unsetenv("Q2_APP_DIR");
     keyboards();

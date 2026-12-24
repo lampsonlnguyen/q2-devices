@@ -1,6 +1,6 @@
-/* What keyboard-le.h uses of libdbus 1.12, as the Q2's rootfs has it (Q2 Pod's patch/mpris.c declares
- * it the same way), so a build needs no D-Bus headers. The structs a caller allocates are laid out as
- * libdbus's own on 32 and 64 bits. */
+/* What keyboard-le.h uses of libdbus 1.12, as the Q2's rootfs has it (Q2 Pod's patch/mpris.c
+ * declares it the same way), so a build needs no D-Bus headers. The structs a caller allocates are
+ * laid out as libdbus's own on 32 and 64 bits. */
 typedef unsigned dbus_bool_t;
 typedef struct DBusConnection DBusConnection;
 typedef struct DBusMessage DBusMessage;
@@ -51,5 +51,6 @@ void dbus_message_iter_get_basic(DBusMessageIter *, void *);
 void dbus_message_iter_get_fixed_array(DBusMessageIter *, void *, int *);
 dbus_bool_t dbus_message_iter_next(DBusMessageIter *);
 void dbus_message_iter_recurse(DBusMessageIter *, DBusMessageIter *);
-dbus_bool_t dbus_message_iter_open_container(DBusMessageIter *, int, const char *, DBusMessageIter *);
+dbus_bool_t dbus_message_iter_open_container(DBusMessageIter *, int, const char *,
+                                             DBusMessageIter *);
 dbus_bool_t dbus_message_iter_close_container(DBusMessageIter *, DBusMessageIter *);

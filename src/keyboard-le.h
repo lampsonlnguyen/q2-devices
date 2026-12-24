@@ -1,22 +1,23 @@
 /* Bluetooth LE keyboards, included by devices.c.
  *
- * On another Linux, BlueZ's input plugin reads an LE keyboard's HID service and hands its reports to
- * the kernel through uhid. The Q2 has neither, and as nothing claims the service its bluetoothd (5.66)
- * offers it over D-Bus. So this does the plugin's work: it finds the paired keyboard that is connected,
- * reads each HID service's Report Map and the ID of each report, asks for their notifications and gives
- * them to the decoder the other keyboards use. Also as the plugin does, it has the kernel connect a
- * paired keyboard whenever it is there (mgmt's Add Device): bluetoothd does that only for a device one
- * of its own plugins wants.
+ * On another Linux, BlueZ's input plugin reads an LE keyboard's HID service and hands its reports
+ * to the kernel through uhid. The Q2 has neither, and as nothing claims the service its bluetoothd
+ * (5.66) offers it over D-Bus. So this does the plugin's work: it finds the paired keyboard that is
+ * connected, reads each HID service's Report Map and the ID of each report, asks for their
+ * notifications and gives them to the decoder the other keyboards use. Also as the plugin does, it
+ * has the kernel connect a paired keyboard whenever it is there (mgmt's Add Device): bluetoothd
+ * does that only for a device one of its own plugins wants.
  *
- * Nothing here waits: calls are sent, and their replies come through le_message by their serial. With
- * no keyboard there it sleeps until bluetoothd says something changed. One LE keyboard at a time. */
+ * Nothing here waits: calls are sent, and their replies come through le_message by their serial.
+ * With no keyboard there it sleeps until bluetoothd says something changed. One LE keyboard at a
+ * time. */
 #include "dbus.h"
 #ifndef LE_BUS
 #define LE_BUS dbus_bus_get_private(DBUS_BUS_SYSTEM, &e)
 #endif
-#define LE_ITEMS 40        /* Report Maps and report characteristics */
-#define LE_SETTLE_MS 200   /* after a change, before the objects are listed again */
-#define LE_REPLY_MS 40000  /* a link's own timeout is 30 s */
+#define LE_ITEMS 40       /* Report Maps and report characteristics */
+#define LE_SETTLE_MS 200  /* after a change, before the objects are listed again */
+#define LE_REPLY_MS 40000 /* a link's own timeout is 30 s */
 #define LE_TRIES 3
 #define UUID_TAIL "-0000-1000-8000-00805f9b34fb"
 
@@ -116,7 +117,8 @@ static void le_fail(const char *why, long now) {
     memcpy(dev, le.dev, sizeof dev);
     say("LE device not read: %s", why);
     for (int i = 0; i < le.n; ++i) /* it may be asked again: don't leave half its reports on */
-        if (le.item[i].notify) le_call(le.item[i].path, "org.bluez.GattCharacteristic1", "StopNotify", 0);
+        if (le.item[i].notify)
+            le_call(le.item[i].path, "org.bluez.GattCharacteristic1", "StopNotify", 0);
     le_detach(why, now);
     if (++le.tries >= LE_TRIES) {
         for (int i = 3; i; --i) memcpy(le.skip[i], le.skip[i - 1], sizeof le.skip[0]);
@@ -126,11 +128,12 @@ static void le_fail(const char *why, long now) {
     le.at = now + (le.tries ? RETRY_MS : LE_SETTLE_MS);
 }
 
-/* Each object of GetManagedObjects' reply, by pass: the devices, then the chosen one's HID services,
- * their characteristics, and those' Report References (the reply is in no order). */
+/* Each object of GetManagedObjects' reply, by pass: the devices, then the chosen one's HID
+ * services, their characteristics, and those' Report References (the reply is in no order). */
 static void le_object(int pass, const char *path, const char *iface, DBusMessageIter props) {
     static const char *const want[] = { "org.bluez.Device1", "org.bluez.GattService1",
-                                        "org.bluez.GattCharacteristic1", "org.bluez.GattDescriptor1" };
+                                        "org.bluez.GattCharacteristic1",
+                                        "org.bluez.GattDescriptor1" };
     if (strcmp(iface, want[pass])) return;
     const char *uuid = le_str(props, "UUID", 's');
     if (pass == 0) {
@@ -138,11 +141,13 @@ static void le_object(int pass, const char *path, const char *iface, DBusMessage
             !le_has(props, "UUIDs", "00001812" UUID_TAIL))
             return;
         const char *icon = le_str(props, "Icon", 's');
-        if (!strcmp(icon, "input-mouse") || !strcmp(icon, "input-gaming") || !strcmp(icon, "input-tablet"))
+        if (!strcmp(icon, "input-mouse") || !strcmp(icon, "input-gaming") ||
+            !strcmp(icon, "input-tablet"))
             return;
-        mgmt_auto(le_str(props, "Address", 's'), !strcmp(le_str(props, "AddressType", 's'), "random"));
-        if (le.dev[0] || !le_bool(props, "Connected", 0) || !le_bool(props, "ServicesResolved", 0) ||
-            strlen(path) >= sizeof le.dev)
+        mgmt_auto(le_str(props, "Address", 's'),
+                  !strcmp(le_str(props, "AddressType", 's'), "random"));
+        if (le.dev[0] || !le_bool(props, "Connected", 0) ||
+            !le_bool(props, "ServicesResolved", 0) || strlen(path) >= sizeof le.dev)
             return;
         for (int i = 0; i < 4; ++i)
             if (!strcmp(le.skip[i], path)) return;
@@ -153,7 +158,8 @@ static void le_object(int pass, const char *path, const char *iface, DBusMessage
             strcpy(le.svc[le.parts++], path);
     } else if (pass == 2) {
         int map = !strcasecmp(uuid, "00002a4b" UUID_TAIL);
-        if ((!map && (strcasecmp(uuid, "00002a4d" UUID_TAIL) || !le_has(props, "Flags", "notify"))) ||
+        if ((!map &&
+             (strcasecmp(uuid, "00002a4d" UUID_TAIL) || !le_has(props, "Flags", "notify"))) ||
             le.n == LE_ITEMS || strlen(path) >= sizeof le.item[0].path)
             return;
         for (int p = 0; p < le.parts; ++p)
@@ -182,13 +188,15 @@ static void le_listed(DBusMessage *m, long now) {
             dbus_message_iter_recurse(&objs, &obj);
             if (dbus_message_iter_get_arg_type(&obj) != 'o') return;
             dbus_message_iter_get_basic(&obj, &path);
-            if (!dbus_message_iter_next(&obj) || dbus_message_iter_get_arg_type(&obj) != 'a') return;
+            if (!dbus_message_iter_next(&obj) || dbus_message_iter_get_arg_type(&obj) != 'a')
+                return;
             for (dbus_message_iter_recurse(&obj, &ifs); dbus_message_iter_get_arg_type(&ifs) == 'e';
                  dbus_message_iter_next(&ifs)) {
                 dbus_message_iter_recurse(&ifs, &ifc);
                 if (dbus_message_iter_get_arg_type(&ifc) != 's') return;
                 dbus_message_iter_get_basic(&ifc, &iface);
-                if (!dbus_message_iter_next(&ifc) || dbus_message_iter_get_arg_type(&ifc) != 'a') return;
+                if (!dbus_message_iter_next(&ifc) || dbus_message_iter_get_arg_type(&ifc) != 'a')
+                    return;
                 dbus_message_iter_recurse(&ifc, &props);
                 le_object(pass, path, iface, props);
             }
@@ -201,7 +209,8 @@ static void le_listed(DBusMessage *m, long now) {
     for (int i = 0; i < le.n; ++i) {
         struct le_item *it = &le.item[i];
         maps += it->map;
-        if (it->map) it->serial = le_call(it->path, "org.bluez.GattCharacteristic1", "ReadValue", 1);
+        if (it->map)
+            it->serial = le_call(it->path, "org.bluez.GattCharacteristic1", "ReadValue", 1);
         if (it->ref[0]) it->serial = le_call(it->ref, "org.bluez.GattDescriptor1", "ReadValue", 1);
     }
     if (!maps) return le_fail("no HID report map", now);
@@ -267,12 +276,13 @@ static void le_reply(DBusMessage *m, long now) {
 static void le_changed(DBusMessage *m, long now) { /* PropertiesChanged */
     const char *path = dbus_message_get_path(m), *iface;
     DBusMessageIter i, props, v, a;
-    if (!path || !dbus_message_iter_init(m, &i) || dbus_message_iter_get_arg_type(&i) != 's') return;
+    if (!path || !dbus_message_iter_init(m, &i) || dbus_message_iter_get_arg_type(&i) != 's')
+        return;
     dbus_message_iter_get_basic(&i, &iface);
     if (!dbus_message_iter_next(&i) || dbus_message_iter_get_arg_type(&i) != 'a') return;
     dbus_message_iter_recurse(&i, &props);
-    if (le.on && !strcmp(iface, "org.bluez.GattCharacteristic1") && le_prop(props, "Value", 'a', &v) &&
-        dbus_message_iter_get_element_type(&v) == 'y') {
+    if (le.on && !strcmp(iface, "org.bluez.GattCharacteristic1") &&
+        le_prop(props, "Value", 'a', &v) && dbus_message_iter_get_element_type(&v) == 'y') {
         const u8 *d = 0;
         u8 keys[32];
         unsigned media;
@@ -319,7 +329,8 @@ static int le_message(DBusConnection *c, DBusMessage *m, void *data) {
 static void le_close(long now) {
     if (!le.bus) return;
     for (int i = 0; i < le.n; ++i)
-        if (le.item[i].notify) le_call(le.item[i].path, "org.bluez.GattCharacteristic1", "StopNotify", 0);
+        if (le.item[i].notify)
+            le_call(le.item[i].path, "org.bluez.GattCharacteristic1", "StopNotify", 0);
     if (dbus_connection_get_is_connected(le.bus)) dbus_connection_flush(le.bus);
     le_detach("stopped", now);
     dbus_connection_close(le.bus);
@@ -341,10 +352,14 @@ static int le_poll(struct out *o, long now) {
         if (!le.bus) return RETRY_MS;
         dbus_connection_set_exit_on_disconnect(le.bus, 0);
         dbus_connection_add_filter(le.bus, le_message, 0, 0);
-        dbus_bus_add_match(le.bus, "type='signal',sender='org.bluez',"
-                           "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'", 0);
-        dbus_bus_add_match(le.bus, "type='signal',sender='org.freedesktop.DBus',"
-                           "member='NameOwnerChanged',arg0='org.bluez'", 0);
+        dbus_bus_add_match(le.bus,
+                           "type='signal',sender='org.bluez',"
+                           "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+                           0);
+        dbus_bus_add_match(le.bus,
+                           "type='signal',sender='org.freedesktop.DBus',"
+                           "member='NameOwnerChanged',arg0='org.bluez'",
+                           0);
         if (!dbus_connection_get_unix_fd(le.bus, &le.fd)) le.fd = -1;
         le.at = now;
     }

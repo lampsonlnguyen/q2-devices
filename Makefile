@@ -10,7 +10,7 @@ Q2_LIBS = $(SYSROOT)/lib/libc.so.6 $(SYSROOT)/lib/libdbus-1.so.3 --no-as-needed 
 HOST_CFLAGS = -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -D_GNU_SOURCE -fsanitize=address,undefined \
               -fno-sanitize-recover=all
 DIST = dist/.devices
-KEYBOARD = src/keyboard-uinput.h src/keyboard-le.h src/keyboard-usb.h src/dbus.h
+KEYBOARD = src/keyboard-le.h src/keyboard-usb.h src/dbus.h
 HOST_DBUS = $(firstword $(wildcard /usr/lib/*/libdbus-1.so.3 /usr/lib64/libdbus-1.so.3))
 
 all: $(DIST)/q2-devices $(DIST)/q2app $(DIST)/run dist/devices.zip

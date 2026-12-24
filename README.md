@@ -9,7 +9,7 @@ A card app for the Shanling Q2, with no row of its own. It needs Q2 Pod 1.9.6 or
 - **Xbox One S and Xbox Wireless controllers** over Bluetooth Classic.
 - **Media remotes** that send Play/Pause, Next and Previous: Bluetooth Classic remotes, ring and steering-wheel buttons, and keyboards' media keys.
 - **Other gamepads and joysticks** over Bluetooth Classic, read by the layout they describe.
-- **Keyboards** over Bluetooth Classic, Bluetooth LE and USB, 2.4 GHz receivers included, experimentally ([below](#keyboards-experimental)).
+- **Keyboards** over Bluetooth Classic, Bluetooth LE and USB, 2.4 GHz receivers included ([below](#keyboards)).
 
 Controllers that describe no gamepad or joystick aren't read. A controller that connects over Bluetooth LE only isn't read: of LE devices, only keyboards are.
 
@@ -40,7 +40,7 @@ Another gamepad works as an Xbox controller, its buttons 1 to 10 as A, B, X, Y, 
 
 A button held is the Q2's button held, so a long press does what it does on the Q2. A remote's volume keys do nothing: the Q2 changes the volume with its wheel, and has no volume key a program can press.
 
-## Keyboards (experimental)
+## Keyboards
 
 A keyboard works the Q2's menus:
 
@@ -55,7 +55,7 @@ A keyboard works the Q2's menus:
 
 Letters are typed only in an app that reads the keyboard ([below](#for-app-authors-typing)). They don't reach Q2 Pod's own text boxes (Search, a Wi-Fi password): those take their on-screen keyboard alone.
 
-**Bluetooth.** Pair it from the Bluetooth list as any device. Classic and LE keyboards both then connect by themselves. A keyboard that wants a code typed on it can't be paired easily yet: the Q2's pairing dialog has no way to show that code. Devices reads it and keeps it in `/tmp/q2-devices.passkey` until pairing ends, for a firmware screen to show; type it on the keyboard and press Enter.
+**Bluetooth.** Pair it from the Bluetooth list as any device. Classic and LE keyboards both then connect by themselves. A keyboard that wants a code typed on it takes the one in `/tmp/q2-devices.passkey`, there until pairing ends: the Q2's pairing dialog shows only a code to compare. Type it on the keyboard, then Enter.
 
 **USB.** Plug the keyboard or its 2.4 GHz receiver in through a USB-C OTG adapter, with the Q2's Bluetooth on, as Devices runs only then. A device that also has sound is left alone unless it is a standard keyboard, so a USB DAC's buttons stay its own.
 
@@ -68,8 +68,6 @@ Put an empty file named `debug` in the app folder (`.q2/apps/devices`, or `.devi
 ### How they are read
 
 The Q2's kernel has no uhid or hid-generic, and its bluetoothd no input plugin, which is how other Linux systems read keyboards. Devices does their work itself: Classic over L2CAP, LE through bluetoothd's GATT D-Bus API (`src/keyboard-le.h`), and USB through usbfs (`src/keyboard-usb.h`). All go through one decoder that follows each keyboard's own report descriptor, so none needs to be known by name.
-
-`q2-devices --uinput`, off by default, also makes a virtual Linux keyboard, used while no app reads the keyboard. Q2 Pod opens its input devices once, as it starts, so it isn't expected to see this one, and the keys above stop working its menus.
 
 ## A gamepad's buttons
 
@@ -121,7 +119,7 @@ An app reads the whole keyboard by binding a datagram socket at `/tmp/q2-devices
 
 ## Building
 
-`make` builds `dist/devices.zip` with clang and ld.lld for the Q2 (mipsel, glibc 2.28), against the Q2 sysroot in `~/.cache/q2/sysroot` (`make SYSROOT=…`), which `tools/mksysroot.sh` makes. It links the firmware's libdbus.
+`make` builds `dist/devices.zip` with clang and ld.lld for the Q2 (mipsel, glibc 2.28), against the Q2 sysroot in `~/.cache/q2/sysroot` (`make SYSROOT=…`). The sysroot's `lib` needs the firmware's `libdbus-1.so.3`.
 
 | Command | Does |
 | --- | --- |
