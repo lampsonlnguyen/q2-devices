@@ -932,12 +932,13 @@ static int mgmt_open(void) {
     return fd;
 }
 
-static void mgmt_device(int op, const u8 addr[7]) { /* 0x33 Add Device, 0x34 Remove Device */
+/* 0x33 Add Device, 0x34 Remove Device: 1 when the kernel took it */
+static int mgmt_device(int op, const u8 addr[7]) {
     u8 m[14] = { (u8)op, 0, 0, 0, op == 0x33 ? 8 : 7 };
     memcpy(m + 6, addr, 7);
     m[13] = 2; /* connect it */
     size_t n = op == 0x33 ? 14 : 13;
-    if (mgmt >= 0 && !dry && write(mgmt, m, n) != (ssize_t)n) say("mgmt: errno %d", errno);
+    return dry || (mgmt >= 0 && write(mgmt, m, n) == (ssize_t)n);
 }
 
 /* The paired keyboards, as a listing finds them: first with no address, then each, then _end drops
@@ -961,8 +962,11 @@ static void mgmt_auto(const char *mac, int random) {
         if (!autos[i].addr[6]) slot = i;
     }
     if (slot < 0) return;
+    if (!mgmt_device(0x33, a)) { /* asked again at the next listing */
+        say("LE keyboard: the kernel won't connect it by itself");
+        return;
+    }
     memcpy(autos[slot].addr, a, 7), autos[slot].kept = 1;
-    mgmt_device(0x33, a);
 }
 static void mgmt_auto_end(void) {
     for (int i = 0; i < AUTOS; ++i)
